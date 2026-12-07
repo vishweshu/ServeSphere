@@ -1,8 +1,30 @@
 import express from 'express';
-import supabase, { unwrap } from '../utils/supabase';
+import { z } from 'zod';
+import supabase, { unwrap, unwrapCount } from '../utils/supabase';
 import { authenticateToken, AuthRequest, requireAdmin, optionalAuthenticateToken } from '../middleware/auth';
+import { sendServerError } from '../utils/http';
 
 const router = express.Router();
+
+const createActivitySchema = z.object({
+  title: z.string().trim().min(3).max(180),
+  description: z.string().trim().min(5).max(3000),
+  category: z.string().trim().max(80).optional(),
+  date: z.string().optional(),
+  startTime: z.string().trim().max(20).optional(),
+  endTime: z.string().trim().max(20).optional(),
+  location: z.string().trim().max(200).optional(),
+  capacity: z.coerce.number().int().min(1).max(10000).optional(),
+  status: z.enum(['DRAFT', 'PUBLISHED', 'COMPLETED']).optional(),
+  groupId: z.string().optional().nullable(),
+  checkInCode: z.string().trim().max(20).optional(),
+  objectives: z.string().trim().max(1500).optional().nullable(),
+  requirements: z.string().trim().max(1500).optional().nullable()
+});
+
+const statusSchema = z.object({
+  status: z.enum(['DRAFT', 'PUBLISHED', 'COMPLETED'])
+});
 
 // List Activities (Filtered by Community Membership)
 router.get('/', optionalAuthenticateToken, async (req: AuthRequest, res) => {
@@ -51,8 +73,8 @@ router.get('/', optionalAuthenticateToken, async (req: AuthRequest, res) => {
     });
 
     res.json(formatted);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -103,15 +125,19 @@ router.get('/:id', optionalAuthenticateToken, async (req: AuthRequest, res) => {
       ...rest,
       _count: { registrations: registrations?.length || 0 }
     });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
 // Create Activity (Admin)
 router.post('/', authenticateToken, requireAdmin, async (req: AuthRequest, res) => {
   try {
-    const data = req.body;
+    const parsed = createActivitySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid activity data' });
+    }
+    const data = parsed.data;
     const activity = unwrap(
       await supabase
         .from('Activity')
@@ -123,11 +149,11 @@ router.post('/', authenticateToken, requireAdmin, async (req: AuthRequest, res) 
           startTime: data.startTime || '09:00',
           endTime: data.endTime || '13:00',
           location: data.location || 'Community Center',
-          capacity: Number(data.capacity) || 30,
+          capacity: data.capacity || 30,
           status: data.status || 'PUBLISHED',
           organizerId: req.user?.id as string,
           groupId: data.groupId && data.groupId !== 'NONE' ? data.groupId : null,
-          checkInCode: data.checkInCode || 'SERVE26',
+          checkInCode: (data.checkInCode || 'SERVE26').toUpperCase(),
           objectives: data.objectives || null,
           requirements: data.requirements || null
         })
@@ -135,23 +161,26 @@ router.post('/', authenticateToken, requireAdmin, async (req: AuthRequest, res) 
         .single()
     );
     res.status(201).json(activity);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
 // Status Update (Admin)
 router.put('/:id/status', authenticateToken, requireAdmin, async (req: AuthRequest, res) => {
   try {
+    const parsed = statusSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid activity status' });
+
     const activity = unwrap(
       await supabase
         .from('Activity')
-        .update({ status: req.body.status, updatedAt: new Date().toISOString() })
+        .update({ status: parsed.data.status, updatedAt: new Date().toISOString() })
         .eq('id', req.params.id as string)
         .select()
         .single()
     );
-    if (req.body.status === 'COMPLETED') {
+    if (parsed.data.status === 'COMPLETED') {
       unwrap(
         await supabase
           .from('Registration')
@@ -161,8 +190,8 @@ router.put('/:id/status', authenticateToken, requireAdmin, async (req: AuthReque
       );
     }
     res.json(activity);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -181,6 +210,9 @@ router.post('/:id/register', authenticateToken, async (req: AuthRequest, res) =>
         .maybeSingle()
     );
     if (!activity) return res.status(404).json({ error: 'Activity not found' });
+    if (activity.status !== 'PUBLISHED') {
+      return res.status(400).json({ error: 'Registrations are closed for this activity' });
+    }
 
     if (activity.groupId) {
       const isMember = unwrap(
@@ -207,6 +239,13 @@ router.post('/:id/register', authenticateToken, async (req: AuthRequest, res) =>
       return res.status(201).json(existing);
     }
 
+    const regCount = unwrapCount(
+      await supabase.from('Registration').select('*', { count: 'exact', head: true }).eq('activityId', activityId)
+    );
+    if (regCount >= activity.capacity) {
+      return res.status(400).json({ error: 'Activity capacity is full' });
+    }
+
     const reg = unwrap(
       await supabase
         .from('Registration')
@@ -215,8 +254,8 @@ router.post('/:id/register', authenticateToken, async (req: AuthRequest, res) =>
         .single()
     );
     res.status(201).json(reg);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 

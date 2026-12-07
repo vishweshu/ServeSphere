@@ -1,8 +1,14 @@
 import express from 'express';
+import { z } from 'zod';
 import supabase, { unwrap } from '../utils/supabase';
 import { authenticateToken, AuthRequest, requireAdmin } from '../middleware/auth';
+import { sendServerError } from '../utils/http';
 
 const router = express.Router();
+
+const regStatusSchema = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'COMPLETED', 'REJECTED'])
+});
 
 // 1. Volunteer: Get all registrations for logged in volunteer
 router.get('/my-registrations', authenticateToken, async (req: AuthRequest, res) => {
@@ -26,8 +32,8 @@ router.get('/my-registrations', authenticateToken, async (req: AuthRequest, res)
     );
 
     res.json(registrations || []);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -46,16 +52,19 @@ router.get('/', authenticateToken, requireAdmin, async (_req: AuthRequest, res) 
     );
 
     res.json(registrations || []);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
 // 3. Admin: Update registration status
 router.put('/:id/status', authenticateToken, requireAdmin, async (req: AuthRequest, res) => {
   try {
+    const parsed = regStatusSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid registration status' });
+
     const id = req.params.id as string;
-    const { status } = req.body;
+    const { status } = parsed.data;
 
     const registration = unwrap(
       await supabase
@@ -88,8 +97,8 @@ router.put('/:id/status', authenticateToken, requireAdmin, async (req: AuthReque
     );
 
     res.json(updated);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 

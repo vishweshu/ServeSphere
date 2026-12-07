@@ -1,8 +1,18 @@
 import express from 'express';
+import { z } from 'zod';
 import supabase, { unwrap } from '../utils/supabase';
 import { authenticateToken, AuthRequest, requireAdmin, optionalAuthenticateToken } from '../middleware/auth';
+import { sendServerError } from '../utils/http';
 
 const router = express.Router();
+
+const createGroupSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  description: z.string().trim().min(5).max(1000).optional(),
+  category: z.string().trim().max(80).optional(),
+  isPrivate: z.boolean().optional(),
+  joinCode: z.string().trim().min(3).max(12).optional()
+});
 
 // List Communities
 router.get('/', optionalAuthenticateToken, async (req: AuthRequest, res) => {
@@ -32,8 +42,8 @@ router.get('/', optionalAuthenticateToken, async (req: AuthRequest, res) => {
     });
 
     res.json(result);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -54,8 +64,8 @@ router.get('/my-groups', authenticateToken, async (req: AuthRequest, res) => {
         activityCount: m.group?.activities?.length || 0
       }))
     );
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -81,8 +91,21 @@ router.get('/:id', optionalAuthenticateToken, async (req: AuthRequest, res) => {
     const isMember = userId ? (group.members || []).some((m: any) => m.userId === userId) : false;
     const isAdmin = req.user?.role === 'ADMIN' || group.creatorId === userId;
 
+    const safeCreator = group.creator
+      ? { id: group.creator.id, name: group.creator.name, ...(isAdmin ? { email: group.creator.email } : {}) }
+      : null;
+
+    const safeMembers = (isMember || isAdmin)
+      ? (group.members || []).map((m: any) => ({
+          ...m,
+          user: m.user ? { id: m.user.id, name: m.user.name, ...(isAdmin ? { email: m.user.email } : {}) } : null
+        }))
+      : [];
+
     res.json({
       ...group,
+      creator: safeCreator,
+      members: safeMembers,
       joinCode: (isMember || isAdmin) ? group.joinCode : undefined,
       isMember,
       isAdminUser: isAdmin,
@@ -90,24 +113,28 @@ router.get('/:id', optionalAuthenticateToken, async (req: AuthRequest, res) => {
       activityCount: group.activities?.length || 0,
       activities: (isMember || isAdmin) ? (group.activities || []) : []
     });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
 // Create Community (Admin)
 router.post('/', authenticateToken, requireAdmin, async (req: AuthRequest, res) => {
   try {
-    const { name, description, category, isPrivate } = req.body;
+    const parsed = createGroupSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid community data' });
+    }
+    const { name, description, category, isPrivate } = parsed.data;
     const creatorId = req.user?.id as string;
-    const joinCode = (req.body.joinCode || Math.random().toString(36).substring(2, 8)).toUpperCase();
+    const joinCode = (parsed.data.joinCode || Math.random().toString(36).substring(2, 8)).toUpperCase();
 
     const group = unwrap(
       await supabase
         .from('Group')
         .insert({
           name,
-          description,
+          description: description || null,
           category: category || 'General',
           isPrivate: Boolean(isPrivate),
           joinCode,
@@ -127,8 +154,8 @@ router.post('/', authenticateToken, requireAdmin, async (req: AuthRequest, res) 
     );
 
     res.status(201).json(group);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -168,8 +195,8 @@ router.post('/join', authenticateToken, async (req: AuthRequest, res) => {
     );
 
     res.json({ message: `Successfully joined ${group.name}!`, group });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -184,8 +211,8 @@ router.post('/:id/leave', authenticateToken, async (req: AuthRequest, res) => {
         .eq('userId', req.user?.id as string)
     );
     res.json({ message: 'Left community successfully' });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 

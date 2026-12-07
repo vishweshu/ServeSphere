@@ -1,6 +1,7 @@
 import express from 'express';
 import supabase, { unwrap, unwrapCount } from '../utils/supabase';
 import { authenticateToken, AuthRequest, requireAdmin } from '../middleware/auth';
+import { sendServerError } from '../utils/http';
 
 const router = express.Router();
 
@@ -80,8 +81,8 @@ router.get('/activity/:activityId', authenticateToken, requireAdmin, async (req:
       },
       roster
     });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -109,8 +110,8 @@ router.get('/my-status/:activityId', authenticateToken, async (req: AuthRequest,
       checkOutTime: part?.checkOutTime || null,
       totalHours: part?.totalHours ?? 0
     });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -128,8 +129,8 @@ router.get('/my-active-shift', authenticateToken, async (req: AuthRequest, res) 
         .maybeSingle()
     );
     res.json(active || null);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -140,13 +141,31 @@ router.post('/activity/:activityId/checkin', authenticateToken, async (req: Auth
     const targetUserId = (req.user?.role === 'ADMIN' && req.body.targetUserId) || (req.user?.id as string);
     const { passcode, method } = req.body;
 
+    const isAdmin = req.user?.role === 'ADMIN';
     const activity = unwrap(
       await supabase.from('Activity').select('*').eq('id', activityId).maybeSingle()
     );
     if (!activity) return res.status(404).json({ error: 'Activity not found' });
 
-    if (activity.checkInCode && passcode && passcode.trim()) {
-      if (activity.checkInCode.trim().toUpperCase() !== passcode.trim().toUpperCase() && req.user?.role !== 'ADMIN') {
+    if (!isAdmin && activity.status !== 'PUBLISHED') {
+      return res.status(400).json({ error: 'Check-in is closed for this activity.' });
+    }
+
+    if (!isAdmin && activity.groupId) {
+      const isMember = unwrap(
+        await supabase
+          .from('GroupMember')
+          .select('id')
+          .eq('groupId', activity.groupId)
+          .eq('userId', targetUserId)
+          .maybeSingle()
+      );
+      if (!isMember) return res.status(403).json({ error: 'Community membership required for check-in.' });
+    }
+
+    if (!isAdmin && activity.checkInCode) {
+      const submitted = typeof passcode === 'string' ? passcode.trim().toUpperCase() : '';
+      if (!submitted || activity.checkInCode.trim().toUpperCase() !== submitted) {
         return res.status(400).json({ error: 'Invalid event passcode. Please check with organizer.' });
       }
     }
@@ -189,8 +208,8 @@ router.post('/activity/:activityId/checkin', authenticateToken, async (req: Auth
     );
 
     res.json({ message: 'Checked in successfully! Shift started.', participation });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -211,8 +230,9 @@ router.post('/activity/:activityId/checkout', authenticateToken, async (req: Aut
     const activity = unwrap(actRes);
 
     let calculatedHours = 0;
+    const isAdmin = req.user?.role === 'ADMIN';
 
-    if (req.body.customHours !== undefined && req.body.customHours !== null && !isNaN(Number(req.body.customHours))) {
+    if (isAdmin && req.body.customHours !== undefined && req.body.customHours !== null && !isNaN(Number(req.body.customHours))) {
       calculatedHours = Math.max(0, parseFloat(Number(req.body.customHours).toFixed(1)));
     } else if (existing?.checkInTime) {
       const elapsedMs = checkOutDate.getTime() - new Date(existing.checkInTime).getTime();
@@ -265,8 +285,8 @@ router.post('/activity/:activityId/checkout', authenticateToken, async (req: Aut
       hours: calculatedHours,
       activityStatus
     });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -313,8 +333,8 @@ router.post('/activity/:activityId/bulk-checkout', authenticateToken, requireAdm
       message: `Successfully checked out ${activeParticipations.length} volunteers with exact verified hours!`,
       activityStatus
     });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 

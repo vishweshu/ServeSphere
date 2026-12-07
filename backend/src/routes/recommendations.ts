@@ -1,6 +1,7 @@
 import express from 'express';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import supabase, { unwrap } from '../utils/supabase';
+import { sendServerError } from '../utils/http';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
 const router = express.Router();
@@ -112,8 +113,8 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
       .filter((rec: any) => rec.activity !== undefined);
 
     res.json(enrichedRecommendations);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 

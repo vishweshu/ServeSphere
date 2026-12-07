@@ -1,8 +1,16 @@
 import express from 'express';
+import { z } from 'zod';
 import supabase, { unwrap } from '../utils/supabase';
 import { authenticateToken, AuthRequest, requireAdmin } from '../middleware/auth';
+import { sendServerError } from '../utils/http';
 
 const router = express.Router();
+
+const certStatusSchema = z.object({
+  status: z.enum(['PENDING', 'ISSUED', 'REJECTED']),
+  hours: z.coerce.number().min(0).max(500).optional(),
+  rejectionReason: z.string().trim().max(500).optional().nullable()
+});
 
 const genCertId = () => `CERT-${new Date().getFullYear()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
 
@@ -15,12 +23,12 @@ const calcHours = (start?: string, end?: string): number => {
 };
 
 function resolveCertHours(
-  { noTime, hours }: { noTime?: boolean; hours?: any },
+  { noTime, hours, isAdmin }: { noTime?: boolean; hours?: any; isAdmin?: boolean },
   part: any,
   activity: any
 ): number {
   if (noTime === true) return 0;
-  if (hours !== undefined && hours !== null && !isNaN(Number(hours))) {
+  if (isAdmin && hours !== undefined && hours !== null && !isNaN(Number(hours))) {
     return Math.max(0, parseFloat(Number(hours).toFixed(1)));
   }
   if (part?.totalHours && part.totalHours > 0) return parseFloat(part.totalHours.toFixed(1));
@@ -62,7 +70,7 @@ router.post('/request', authenticateToken, async (req: AuthRequest, res) => {
       return res.status(400).json({ error: 'Only approved or completed participants can request a certificate.' });
     }
 
-    const finalHours = resolveCertHours({ noTime, hours }, part, activity);
+    const finalHours = resolveCertHours({ noTime, isAdmin: req.user?.role === 'ADMIN', hours }, part, activity);
 
     if (existing) {
       if (existing.status === 'ISSUED') {
@@ -130,8 +138,8 @@ router.post('/request', authenticateToken, async (req: AuthRequest, res) => {
       message: 'Certificate request submitted! You will receive your official certificate once the administrator reviews and issues it.',
       certificate
     });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -146,8 +154,8 @@ router.get('/my-certificates', authenticateToken, async (req: AuthRequest, res) 
         .order('createdAt', { ascending: false })
     ) || [];
     res.json(certificates);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -185,8 +193,8 @@ router.get('/verify/:certificateId', async (req, res) => {
         organization: cert.activity?.organizer?.organization || 'ServeSphere Foundation'
       }
     });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -204,8 +212,8 @@ router.get('/admin/all', authenticateToken, requireAdmin, async (_req, res) => {
         .order('createdAt', { ascending: false })
     ) || [];
     res.json(certificates);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -224,16 +232,19 @@ router.get('/:id', authenticateToken, async (req: AuthRequest, res) => {
     if (!cert) return res.status(404).json({ error: 'Certificate not found' });
     if (req.user?.role !== 'ADMIN' && cert.userId !== req.user?.id) return res.status(403).json({ error: 'Access denied' });
     res.json(cert);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
 // 6. Admin: Update status
 router.put('/admin/:id/status', authenticateToken, requireAdmin, async (req, res) => {
   try {
+    const parsed = certStatusSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid certificate update payload' });
+
     const id = req.params.id as string;
-    const { status, hours, rejectionReason } = req.body;
+    const { status, hours, rejectionReason } = parsed.data;
     const cert = unwrap(
       await supabase
         .from('Certificate')
@@ -268,8 +279,8 @@ router.put('/admin/:id/status', authenticateToken, requireAdmin, async (req, res
     );
 
     res.json(updated);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 
@@ -293,7 +304,7 @@ router.post('/admin/direct-issue', authenticateToken, requireAdmin, async (req, 
 
     if (!user || !activity) return res.status(404).json({ error: 'User or Activity not found' });
 
-    const finalHours = resolveCertHours({ noTime, hours }, part, activity);
+    const finalHours = resolveCertHours({ noTime, isAdmin: true, hours }, part, activity);
 
     const certificateId = existing?.certificateId || genCertId();
     const certificate = unwrap(
@@ -330,8 +341,8 @@ router.post('/admin/direct-issue', authenticateToken, requireAdmin, async (req, 
     );
 
     res.json({ message: 'Certificate issued successfully', certificate });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    return sendServerError(res, err);
   }
 });
 

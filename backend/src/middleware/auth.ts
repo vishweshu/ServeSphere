@@ -1,24 +1,33 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-export interface AuthRequest extends Request{
-  user?:{
-    id:string;
-    email:string;
-    role:string;
+
+export interface AuthRequest extends Request {
+  user?: {
+    id: string;
+    email: string;
+    role: string;
   };
 }
 
-export const authenticateToken = (req: AuthRequest, res: Response, next: NextFunction) => {
-const authHeader=req.headers['authorization'];
-const token= authHeader&&authHeader.split(' ')[1];
-if(!token)return res.status(401).json({error:'Access denied'});
-
-jwt.verify(token, process.env.JWT_SECRET||'secret_token_demo_12345',(err:any,user:any)=>{
-  if(err)return res.status(403).json({error:'Invalid token'});
-  req.user=user;
-  next();
-});
+export function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || (process.env.NODE_ENV === 'production' && secret.length < 32)) {
+    throw new Error('JWT_SECRET must be configured (at least 32 characters in production).');
+  }
+  return secret;
 }
+
+export const authenticateToken = (req: AuthRequest, res: Response, next: NextFunction) => {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  if (!token) return res.status(401).json({ error: 'Access denied' });
+
+  jwt.verify(token, getJwtSecret(), (err, user) => {
+    if (err) return res.status(403).json({ error: 'Invalid or expired token' });
+    req.user = user as AuthRequest['user'];
+    next();
+  });
+};
 
 export const requireAdmin = (req: AuthRequest, res: Response, next: NextFunction) => {
   if (req.user?.role !== 'ADMIN') {
@@ -27,8 +36,7 @@ export const requireAdmin = (req: AuthRequest, res: Response, next: NextFunction
   next();
 };
 
-
-export const optionalAuthenticateToken = (req: AuthRequest, res: Response, next: NextFunction) => {
+export const optionalAuthenticateToken = (req: AuthRequest, _res: Response, next: NextFunction) => {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
   if (!token) {
@@ -36,12 +44,8 @@ export const optionalAuthenticateToken = (req: AuthRequest, res: Response, next:
     next();
     return;
   }
-  jwt.verify(token, process.env.JWT_SECRET || 'secret_token_demo_12345', (err: any, user: any) => {
-    if (err) {
-      req.user = undefined;
-    } else {
-      req.user = user;
-    }
+  jwt.verify(token, getJwtSecret(), (err, user) => {
+    req.user = err ? undefined : (user as AuthRequest['user']);
     next();
   });
 };

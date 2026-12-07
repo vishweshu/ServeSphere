@@ -53,3 +53,9 @@ npm run dev
 ```
 
 Open `http://localhost:5173` in your browser and use the **1-Click Volunteer** or **1-Click Admin** buttons on `/login` or `/admin/login` to explore the seeded demo data.
+
+## Deployment
+
+- **Backend (Render)**: Deploy `backend/` using [render.yaml](render.yaml) (`npm install && npm run build` → `npm start`). Set `NODE_ENV=production`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, a 32+ char `JWT_SECRET`, `FRONTEND_URL` (your deployed frontend origin), and `GEMINI_API_KEY`.
+- **Frontend (Vercel / Netlify)**: Deploy `frontend/` (`npm run build`, output `dist/`) with `VITE_API_URL` pointing to `https://<your-backend-url>/api`. [frontend/vercel.json](frontend/vercel.json) handles SPA route rewrites.
+- **Database Security (Supabase)**: Keep Row-Level Security (RLS) enabled on all tables in Supabase so only the backend service key can mutate records, and never expose `SUPABASE_SERVICE_ROLE_KEY` or `JWT_SECRET` in frontend code or Git.
