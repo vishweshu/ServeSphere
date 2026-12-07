@@ -52,7 +52,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
 
     let recommendations: any[] = [];
     try {
-      const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+      const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash-lite' });
       const prompt = `
         You are an AI recommendation engine for a community service platform.
         Given a user's profile and a list of available activities, recommend the top 3 most suitable activities.
