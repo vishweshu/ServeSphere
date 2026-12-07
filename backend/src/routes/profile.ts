@@ -1,7 +1,5 @@
-
-
 import express from 'express';
-import prisma from '../utils/prisma';
+import supabase, { unwrap, unwrapCount } from '../utils/supabase';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 
 const router = express.Router();
@@ -12,39 +10,29 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     const userId = req.user?.id;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        phone: true,
-        city: true,
-        organization: true,
-        bio: true,
-        profileImage: true,
-        globalRole: true,
-        createdAt: true,
-        _count: {
-          select: {
-            registrations: true,
-            certificates: true,
-          }
-        },
-        certificates: {
-          select: {
-            hours: true
-          }
-        }
-      }
-    });
+    const [userRes, regCountRes, certRes] = await Promise.all([
+      supabase
+        .from('User')
+        .select('id, email, name, phone, city, organization, bio, profileImage, globalRole, createdAt')
+        .eq('id', userId)
+        .maybeSingle(),
+      supabase.from('Registration').select('*', { count: 'exact', head: true }).eq('userId', userId),
+      supabase.from('Certificate').select('hours').eq('userId', userId)
+    ]);
 
+    const user = unwrap(userRes);
     if (!user) return res.status(404).json({ error: 'User not found' });
+    const certificates = unwrap(certRes) || [];
 
-    const totalHours = user.certificates?.reduce((sum, c) => sum + (c.hours || 0), 0) || 0;
+    const totalHours = certificates.reduce((sum, c: any) => sum + (c.hours || 0), 0);
 
     res.json({
       ...user,
+      _count: {
+        registrations: unwrapCount(regCountRes),
+        certificates: certificates.length
+      },
+      certificates,
       role: user.globalRole,
       totalHours
     });
@@ -61,28 +49,21 @@ router.put('/', authenticateToken, async (req: AuthRequest, res) => {
 
     const { name, phone, city, organization, bio } = req.body;
 
-    const updatedUser = await prisma.user.update({
-      where: { id: userId },
-      data: {
-        ...(name !== undefined && { name }),
-        ...(phone !== undefined && { phone }),
-        ...(city !== undefined && { city }),
-        ...(organization !== undefined && { organization }),
-        ...(bio !== undefined && { bio }),
-      },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        phone: true,
-        city: true,
-        organization: true,
-        bio: true,
-        profileImage: true,
-        globalRole: true,
-        createdAt: true,
-      }
-    });
+    const updatedUser = unwrap(
+      await supabase
+        .from('User')
+        .update({
+          ...(name !== undefined && { name }),
+          ...(phone !== undefined && { phone }),
+          ...(city !== undefined && { city }),
+          ...(organization !== undefined && { organization }),
+          ...(bio !== undefined && { bio }),
+          updatedAt: new Date().toISOString()
+        })
+        .eq('id', userId)
+        .select('id, email, name, phone, city, organization, bio, profileImage, globalRole, createdAt')
+        .single()
+    );
 
     res.json({
       ...updatedUser,

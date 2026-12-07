@@ -1,49 +1,52 @@
-
-
 import express from 'express';
-import prisma from '../utils/prisma';
+import supabase, { unwrap } from '../utils/supabase';
 import { authenticateToken, AuthRequest, requireAdmin, optionalAuthenticateToken } from '../middleware/auth';
 
 const router = express.Router();
 
-// List Activities (Filtered by Group Membership)
+// List Activities (Filtered by Community Membership)
 router.get('/', optionalAuthenticateToken, async (req: AuthRequest, res) => {
   try {
     const userId = req.user?.id;
     const userRole = req.user?.role;
-    let whereClause: any = { groupId: null };
 
-    if (userRole === 'ADMIN') {
-      whereClause = {};
-    } else if (userId) {
-      const memberships = await prisma.groupMember.findMany({ where: { userId }, select: { groupId: true } });
-      const userGroupIds = memberships.map(m => m.groupId);
-      whereClause = { OR: [{ groupId: null }, { groupId: { in: userGroupIds } }] };
+    let userGroupIds: string[] = [];
+    if (userId && userRole !== 'ADMIN') {
+      const memberships = unwrap(
+        await supabase.from('GroupMember').select('groupId').eq('userId', userId)
+      ) || [];
+      userGroupIds = memberships.map((m: any) => m.groupId);
     }
 
-    const activities = await prisma.activity.findMany({
-      where: whereClause,
-      include: {
-        organizer: { select: { name: true } },
-        group: { select: { id: true, name: true } },
-        _count: { select: { registrations: true } },
-        ...(userId && userRole !== 'ADMIN'
-          ? {
-              participations: { where: { userId }, select: { status: true, totalHours: true } },
-              registrations: { where: { userId }, select: { status: true } }
-            }
-          : {})
-      },
-      orderBy: { date: 'asc' }
+    const activities = unwrap(
+      await supabase
+        .from('Activity')
+        .select(`
+          *,
+          organizer:User!organizerId(name),
+          group:Group(id, name),
+          registrations:Registration(id, userId, status),
+          participations:Participation(userId, status, totalHours)
+        `)
+        .order('date', { ascending: true })
+    ) || [];
+
+    const visible = activities.filter((a: any) => {
+      if (userRole === 'ADMIN') return true;
+      if (!a.groupId) return true;
+      return userId ? userGroupIds.includes(a.groupId) : false;
     });
 
-    const formatted = activities.map((a: any) => {
+    const formatted = visible.map((a: any) => {
       const { participations, registrations, ...rest } = a;
+      const myPart = userId ? (participations || []).find((p: any) => p.userId === userId) : null;
+      const myReg = userId ? (registrations || []).find((r: any) => r.userId === userId) : null;
       return {
         ...rest,
-        myParticipationStatus: participations?.[0]?.status || null,
-        myRegistrationStatus: registrations?.[0]?.status || null,
-        myLoggedHours: participations?.[0]?.totalHours ?? null
+        _count: { registrations: registrations?.length || 0 },
+        myParticipationStatus: myPart?.status || null,
+        myRegistrationStatus: myReg?.status || null,
+        myLoggedHours: myPart?.totalHours ?? null
       };
     });
 
@@ -53,25 +56,38 @@ router.get('/', optionalAuthenticateToken, async (req: AuthRequest, res) => {
   }
 });
 
-// Single Activity (Group Privacy Enforcement)
+// Single Activity (Community Privacy Enforcement)
 router.get('/:id', optionalAuthenticateToken, async (req: AuthRequest, res) => {
   try {
     const id = req.params.id as string;
     const userId = req.user?.id;
     const userRole = req.user?.role;
 
-    const activity = await prisma.activity.findUnique({
-      where: { id },
-      include: {
-        organizer: { select: { name: true } },
-        group: { select: { id: true, name: true } },
-        _count: { select: { registrations: true } }
-      }
-    });
+    const activity = unwrap(
+      await supabase
+        .from('Activity')
+        .select(`
+          *,
+          organizer:User!organizerId(name),
+          group:Group(id, name),
+          registrations:Registration(id)
+        `)
+        .eq('id', id)
+        .maybeSingle()
+    );
     if (!activity) return res.status(404).json({ error: 'Activity not found' });
 
     if (activity.groupId && userRole !== 'ADMIN') {
-      const isMember = userId ? await prisma.groupMember.findUnique({ where: { groupId_userId: { groupId: activity.groupId, userId } } }) : false;
+      const isMember = userId
+        ? unwrap(
+            await supabase
+              .from('GroupMember')
+              .select('id')
+              .eq('groupId', activity.groupId)
+              .eq('userId', userId)
+              .maybeSingle()
+          )
+        : null;
       if (!isMember) {
         return res.status(403).json({
           restricted: true,
@@ -81,7 +97,12 @@ router.get('/:id', optionalAuthenticateToken, async (req: AuthRequest, res) => {
         });
       }
     }
-    res.json(activity);
+
+    const { registrations, ...rest } = activity;
+    res.json({
+      ...rest,
+      _count: { registrations: registrations?.length || 0 }
+    });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -91,24 +112,28 @@ router.get('/:id', optionalAuthenticateToken, async (req: AuthRequest, res) => {
 router.post('/', authenticateToken, requireAdmin, async (req: AuthRequest, res) => {
   try {
     const data = req.body;
-    const activity = await prisma.activity.create({
-      data: {
-        title: data.title,
-        description: data.description,
-        category: data.category || 'COMMUNITY',
-        date: data.date ? new Date(data.date) : new Date(),
-        startTime: data.startTime || '09:00',
-        endTime: data.endTime || '13:00',
-        location: data.location || 'Community Center',
-        capacity: Number(data.capacity) || 30,
-        status: data.status || 'PUBLISHED',
-        organizerId: req.user?.id as string,
-        groupId: data.groupId && data.groupId !== 'NONE' ? data.groupId : null,
-        checkInCode: data.checkInCode || 'SERVE26',
-        objectives: data.objectives || null,
-        requirements: data.requirements || null
-      }
-    });
+    const activity = unwrap(
+      await supabase
+        .from('Activity')
+        .insert({
+          title: data.title,
+          description: data.description,
+          category: data.category || 'COMMUNITY',
+          date: data.date ? new Date(data.date).toISOString() : new Date().toISOString(),
+          startTime: data.startTime || '09:00',
+          endTime: data.endTime || '13:00',
+          location: data.location || 'Community Center',
+          capacity: Number(data.capacity) || 30,
+          status: data.status || 'PUBLISHED',
+          organizerId: req.user?.id as string,
+          groupId: data.groupId && data.groupId !== 'NONE' ? data.groupId : null,
+          checkInCode: data.checkInCode || 'SERVE26',
+          objectives: data.objectives || null,
+          requirements: data.requirements || null
+        })
+        .select()
+        .single()
+    );
     res.status(201).json(activity);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -118,12 +143,22 @@ router.post('/', authenticateToken, requireAdmin, async (req: AuthRequest, res) 
 // Status Update (Admin)
 router.put('/:id/status', authenticateToken, requireAdmin, async (req: AuthRequest, res) => {
   try {
-    const activity = await prisma.activity.update({
-      where: { id: req.params.id as string },
-      data: { status: req.body.status }
-    });
+    const activity = unwrap(
+      await supabase
+        .from('Activity')
+        .update({ status: req.body.status, updatedAt: new Date().toISOString() })
+        .eq('id', req.params.id as string)
+        .select()
+        .single()
+    );
     if (req.body.status === 'COMPLETED') {
-      await prisma.registration.updateMany({ where: { activityId: activity.id, status: 'APPROVED' }, data: { status: 'COMPLETED' } });
+      unwrap(
+        await supabase
+          .from('Registration')
+          .update({ status: 'COMPLETED', updatedAt: new Date().toISOString() })
+          .eq('activityId', activity.id)
+          .eq('status', 'APPROVED')
+      );
     }
     res.json(activity);
   } catch (err: any) {
@@ -138,19 +173,47 @@ router.post('/:id/register', authenticateToken, async (req: AuthRequest, res) =>
     const userId = req.user?.id as string;
     if (req.user?.role === 'ADMIN') return res.status(403).json({ error: 'Admins cannot register as volunteers' });
 
-    const activity = await prisma.activity.findUnique({ where: { id: activityId }, include: { group: true } });
+    const activity = unwrap(
+      await supabase
+        .from('Activity')
+        .select('*, group:Group(id, name)')
+        .eq('id', activityId)
+        .maybeSingle()
+    );
     if (!activity) return res.status(404).json({ error: 'Activity not found' });
 
     if (activity.groupId) {
-      const isMember = await prisma.groupMember.findUnique({ where: { groupId_userId: { groupId: activity.groupId, userId } } });
+      const isMember = unwrap(
+        await supabase
+          .from('GroupMember')
+          .select('id')
+          .eq('groupId', activity.groupId)
+          .eq('userId', userId)
+          .maybeSingle()
+      );
       if (!isMember) return res.status(403).json({ error: `You must join ${activity.group?.name} first` });
     }
 
-    const reg = await prisma.registration.upsert({
-      where: { userId_activityId: { userId, activityId } },
-      update: {},
-      create: { userId, activityId, status: 'PENDING' }
-    });
+    const existing = unwrap(
+      await supabase
+        .from('Registration')
+        .select('*')
+        .eq('userId', userId)
+        .eq('activityId', activityId)
+        .maybeSingle()
+    );
+
+    if (existing) {
+      return res.status(201).json(existing);
+    }
+
+    const reg = unwrap(
+      await supabase
+        .from('Registration')
+        .insert({ userId, activityId, status: 'PENDING' })
+        .select()
+        .single()
+    );
     res.status(201).json(reg);
   } catch (err: any) {
     res.status(500).json({ error: err.message });

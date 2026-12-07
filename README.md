@@ -14,12 +14,12 @@ ServeSphere is a full-stack web platform for mobilizing volunteers, managing com
 ## Tech Stack
 
 - **Frontend**: React 19, TypeScript, Vite, Tailwind CSS, React Router, TanStack React Query, Zustand, Axios, React Hook Form, Zod, Lucide Icons, Recharts, `qrcode.react`
-- **Backend**: Node.js, Express 5, TypeScript, Prisma ORM, SQLite, JWT, bcrypt, Multer, `@google/generative-ai`
+- **Backend**: Node.js, Express 5, TypeScript, Supabase (`@supabase/supabase-js` + PostgreSQL), JWT, bcrypt, Multer, `@google/generative-ai`
 
 ## Project Structure
 
 - `frontend/` — React + Vite client application (runs on `http://localhost:5173`)
-- `backend/` — Express + Prisma REST API (runs on `http://localhost:5000`)
+- `backend/` — Express + Supabase REST API (runs on `http://localhost:5000`)
 - `generate_team_deck.py` — Python (`python-pptx`) script to generate the project briefing presentation
 
 ## Team (4-Member Group Project)
@@ -36,10 +36,11 @@ Built collaboratively as a 4-member academic mini-project:
 ## Getting Started
 
 ### 1. Backend Setup
+1. Copy `backend/.env.example` to `backend/.env` and set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `JWT_SECRET`.
+2. Create the tables in your Supabase SQL Editor, then seed and start the server:
 ```bash
 cd backend
 npm install
-npx prisma db push
 npx ts-node src/seed.ts
 npm run dev
 ```

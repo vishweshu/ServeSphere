@@ -26,8 +26,8 @@ export default function MainLayout() {
   const isAdmin = user?.role === 'ADMIN';
 
   return (
-    <div className="min-h-screen flex flex-col relative bg-[#f8fafc] dark:bg-[#090d16]">
-      <header className="sticky top-0 z-50 w-full border-b border-slate-200/80 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md shadow-2xs">
+    <div className="min-h-screen flex flex-col relative">
+      <header className="sticky top-0 z-50 w-full border-b border-slate-200/70 dark:border-slate-800/80 bg-white/75 dark:bg-slate-900/75 backdrop-blur-xl shadow-2xs">
         <div className="container mx-auto px-4 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center space-x-2">
             <HeartHandshake className="h-6 w-6 text-primary" />
@@ -128,7 +128,7 @@ export default function MainLayout() {
         <Outlet />
       </main>
 
-      <footer className="border-t border-slate-200/80 dark:border-slate-800 py-6 md:py-8 bg-white/60 dark:bg-slate-900/60 backdrop-blur-md mt-auto">
+      <footer className="border-t border-slate-200/70 dark:border-slate-800/80 py-6 md:py-8 bg-white/60 dark:bg-slate-900/60 backdrop-blur-lg mt-auto">
         <div className="container mx-auto px-4 flex flex-col items-center justify-between gap-4 md:h-16 md:flex-row">
           <p className="text-center text-xs leading-loose text-muted-foreground md:text-left">
             ServeSphere Platform — Community Engagement, Verified Hours & Digital Accreditation.

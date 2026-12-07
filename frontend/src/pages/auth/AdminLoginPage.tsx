@@ -18,7 +18,7 @@ import api from '@/utils/api';
 import { Button } from '@/components/Button';
 import { Input } from '@/components/Input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/Card';
-import { ShieldCheck, Lock, Sparkles } from 'lucide-react';
+import { ShieldCheck, Lock } from 'lucide-react';
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -100,10 +100,7 @@ export default function AdminLoginPage() {
             </Button>
           </form>
 
-          <div className="mt-5 pt-4 border-t border-border/60 space-y-2.5">
-            <p className="text-xs font-semibold text-muted-foreground flex items-center justify-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-violet-600" /> Instant 1-Click Demo Access
-            </p>
+          <div className="mt-5 pt-4 border-t border-border/60">
             <Button
               type="button"
               variant="outline"
@@ -111,7 +108,7 @@ export default function AdminLoginPage() {
               onClick={() => handleQuickAdminLogin('admin@servesphere.demo', 'Admin@12345')}
               className="w-full text-xs border-violet-500/40 text-violet-700 dark:text-violet-300 hover:bg-violet-500/10"
             >
-              <ShieldCheck className="w-3.5 h-3.5 mr-1.5" /> 1-Click Demo Admin (Dr. Sarah Jenkins)
+              <ShieldCheck className="w-3.5 h-3.5 mr-1.5" /> 1-Click Admin
             </Button>
           </div>
         </CardContent>

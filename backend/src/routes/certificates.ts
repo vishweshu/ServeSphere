@@ -1,7 +1,5 @@
-
-
 import express from 'express';
-import prisma from '../utils/prisma';
+import supabase, { unwrap } from '../utils/supabase';
 import { authenticateToken, AuthRequest, requireAdmin } from '../middleware/auth';
 
 const router = express.Router();
@@ -16,10 +14,28 @@ const calcHours = (start?: string, end?: string): number => {
   return diff > 0 ? parseFloat(diff.toFixed(1)) : 0;
 };
 
-const certInclude = {
-  activity: { include: { organizer: { select: { name: true, organization: true } } } },
-  user: { select: { id: true, name: true, email: true } }
-};
+function resolveCertHours(
+  { noTime, hours }: { noTime?: boolean; hours?: any },
+  part: any,
+  activity: any
+): number {
+  if (noTime === true) return 0;
+  if (hours !== undefined && hours !== null && !isNaN(Number(hours))) {
+    return Math.max(0, parseFloat(Number(hours).toFixed(1)));
+  }
+  if (part?.totalHours && part.totalHours > 0) return parseFloat(part.totalHours.toFixed(1));
+  if (part?.checkInTime && part?.checkOutTime) {
+    const elapsed = (new Date(part.checkOutTime).getTime() - new Date(part.checkInTime).getTime()) / 3600000;
+    return Math.max(0, parseFloat(elapsed.toFixed(1)));
+  }
+  return calcHours(activity.startTime, activity.endTime);
+}
+
+const certSelect = `
+  *,
+  activity:Activity(*, organizer:User!organizerId(name, organization)),
+  user:User(id, name, email)
+`;
 
 // 1. Volunteer requests certificate
 router.post('/request', authenticateToken, async (req: AuthRequest, res) => {
@@ -27,89 +43,88 @@ router.post('/request', authenticateToken, async (req: AuthRequest, res) => {
     const userId = req.user?.id, { activityId, feedback, notes, hours, noTime } = req.body;
     if (!userId || !activityId) return res.status(400).json({ error: 'Missing activity ID or unauthorized' });
 
-    const [user, activity, reg, part, existing] = await Promise.all([
-      prisma.user.findUnique({ where: { id: userId } }),
-      prisma.activity.findUnique({ where: { id: activityId } }),
-      prisma.registration.findUnique({ where: { userId_activityId: { userId, activityId } } }),
-      prisma.participation.findUnique({ where: { userId_activityId: { userId, activityId } } }),
-      prisma.certificate.findUnique({ where: { userId_activityId: { userId, activityId } } })
+    const [userRes, actRes, regRes, partRes, existingRes] = await Promise.all([
+      supabase.from('User').select('*').eq('id', userId).maybeSingle(),
+      supabase.from('Activity').select('*').eq('id', activityId).maybeSingle(),
+      supabase.from('Registration').select('*').eq('userId', userId).eq('activityId', activityId).maybeSingle(),
+      supabase.from('Participation').select('*').eq('userId', userId).eq('activityId', activityId).maybeSingle(),
+      supabase.from('Certificate').select(certSelect).eq('userId', userId).eq('activityId', activityId).maybeSingle()
     ]);
+
+    const user = unwrap(userRes);
+    const activity = unwrap(actRes);
+    const reg = unwrap(regRes);
+    const part = unwrap(partRes);
+    const existing = unwrap(existingRes);
 
     if (!user || !activity) return res.status(404).json({ error: 'User or activity not found' });
     if (!reg || (reg.status !== 'APPROVED' && reg.status !== 'COMPLETED')) {
       return res.status(400).json({ error: 'Only approved or completed participants can request a certificate.' });
     }
-    let finalHours = 0;
-    if (noTime === true) {
-      finalHours = 0;
-    } else if (hours !== undefined && hours !== null && !isNaN(Number(hours))) {
-      finalHours = Math.max(0, parseFloat(Number(hours).toFixed(1)));
-    } else if (part?.totalHours && part.totalHours > 0) {
-      finalHours = parseFloat(part.totalHours.toFixed(1));
-    } else if (part?.checkInTime && part?.checkOutTime) {
-      const elapsed = (new Date(part.checkOutTime).getTime() - new Date(part.checkInTime).getTime()) / 3600000;
-      finalHours = Math.max(0, parseFloat(elapsed.toFixed(1)));
-    } else {
-      finalHours = calcHours(activity.startTime, activity.endTime);
-    }
+
+    const finalHours = resolveCertHours({ noTime, hours }, part, activity);
 
     if (existing) {
       if (existing.status === 'ISSUED') {
         return res.status(200).json({ message: 'This certificate has already been officially issued by the administrator.', certificate: existing });
       }
-      const updated = await prisma.certificate.update({
-        where: { id: existing.id },
-        data: {
-          status: 'PENDING',
-          hours: finalHours,
-          feedback: feedback !== undefined ? feedback : existing.feedback,
-          notes: notes !== undefined ? notes : existing.notes
-        },
-        include: certInclude
-      });
+      const updated = unwrap(
+        await supabase
+          .from('Certificate')
+          .update({
+            status: 'PENDING',
+            hours: finalHours,
+            feedback: feedback !== undefined ? feedback : existing.feedback,
+            notes: notes !== undefined ? notes : existing.notes,
+            updatedAt: new Date().toISOString()
+          })
+          .eq('id', existing.id)
+          .select(certSelect)
+          .single()
+      );
       return res.status(200).json({ message: 'Certificate request updated! Awaiting administrator review and issuance.', certificate: updated });
     }
 
     const certificateId = genCertId();
-    const certificate = await prisma.certificate.create({
-      data: {
-        certificateId,
-        userId,
-        activityId,
-        participationId: part?.id || null,
-        status: 'PENDING',
-        hours: finalHours,
-        recipientName: user.name,
-        activityTitle: activity.title,
-        feedback: feedback || null,
-        notes: notes || null,
-        qrCodeUrl: `/verify/${certificateId}`
-      },
-      include: certInclude
-    });
+    const certificate = unwrap(
+      await supabase
+        .from('Certificate')
+        .insert({
+          certificateId,
+          userId,
+          activityId,
+          participationId: part?.id || null,
+          status: 'PENDING',
+          hours: finalHours,
+          recipientName: user.name,
+          activityTitle: activity.title,
+          feedback: feedback || null,
+          notes: notes || null,
+          qrCodeUrl: `/verify/${certificateId}`
+        })
+        .select(certSelect)
+        .single()
+    );
 
-    // Notify Administrators of pending request
-    const admins = await prisma.user.findMany({ where: { globalRole: 'ADMIN' } });
-    for (const a of admins) {
-      await prisma.notification.create({
-        data: {
-          userId: a.id,
-          title: 'New Certificate Request 🎓',
-          message: `${user.name} submitted a certificate request for "${activity.title}".`,
-          link: '/admin/certificates'
-        }
-      });
-    }
+    const admins = unwrap(
+      await supabase.from('User').select('id').eq('globalRole', 'ADMIN')
+    ) || [];
 
-    // Notify Volunteer
-    await prisma.notification.create({
-      data: {
+    const notifications = [
+      ...admins.map((a: any) => ({
+        userId: a.id,
+        title: 'New Certificate Request 🎓',
+        message: `${user.name} submitted a certificate request for "${activity.title}".`,
+        link: '/admin/certificates'
+      })),
+      {
         userId,
         title: 'Certificate Request Submitted 📋',
         message: `Your certificate request for "${activity.title}" has been submitted. The administrator will review and officially issue it.`,
         link: '/my-certificates'
       }
-    });
+    ];
+    unwrap(await supabase.from('Notification').insert(notifications));
 
     res.status(201).json({
       message: 'Certificate request submitted! You will receive your official certificate once the administrator reviews and issues it.',
@@ -123,11 +138,13 @@ router.post('/request', authenticateToken, async (req: AuthRequest, res) => {
 // 2. Volunteer's certificates
 router.get('/my-certificates', authenticateToken, async (req: AuthRequest, res) => {
   try {
-    const certificates = await prisma.certificate.findMany({
-      where: { userId: req.user?.id },
-      include: certInclude,
-      orderBy: { createdAt: 'desc' }
-    });
+    const certificates = unwrap(
+      await supabase
+        .from('Certificate')
+        .select(certSelect)
+        .eq('userId', req.user?.id as string)
+        .order('createdAt', { ascending: false })
+    ) || [];
     res.json(certificates);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -138,10 +155,14 @@ router.get('/my-certificates', authenticateToken, async (req: AuthRequest, res) 
 router.get('/verify/:certificateId', async (req, res) => {
   try {
     const cid = req.params.certificateId as string;
-    const cert = await prisma.certificate.findFirst({
-      where: { OR: [{ certificateId: cid }, { id: cid }] },
-      include: certInclude
-    });
+    const cert = unwrap(
+      await supabase
+        .from('Certificate')
+        .select(certSelect)
+        .or(`certificateId.eq.${cid},id.eq.${cid}`)
+        .limit(1)
+        .maybeSingle()
+    );
     if (!cert) return res.status(404).json({ valid: false, message: 'Certificate not found' });
     if (cert.status !== 'ISSUED') {
       return res.status(400).json({ valid: false, message: 'This certificate has not yet been officially issued by an administrator.' });
@@ -150,14 +171,18 @@ router.get('/verify/:certificateId', async (req, res) => {
     res.json({
       valid: true,
       certificate: {
-        id: cert.id, certificateId: cert.certificateId,
-        recipientName: cert.recipientName || cert.user.name,
-        activityTitle: cert.activityTitle || cert.activity.title,
-        category: cert.activity.category, location: cert.activity.location,
-        hours: cert.hours, issueDate: cert.issueDate, status: cert.status,
-        activityDate: cert.activity.date,
-        organizer: cert.activity.organizer?.name || 'ServeSphere Authority',
-        organization: cert.activity.organizer?.organization || 'ServeSphere Foundation'
+        id: cert.id,
+        certificateId: cert.certificateId,
+        recipientName: cert.recipientName || cert.user?.name,
+        activityTitle: cert.activityTitle || cert.activity?.title,
+        category: cert.activity?.category,
+        location: cert.activity?.location,
+        hours: cert.hours,
+        issueDate: cert.issueDate,
+        status: cert.status,
+        activityDate: cert.activity?.date,
+        organizer: cert.activity?.organizer?.name || 'ServeSphere Authority',
+        organization: cert.activity?.organizer?.organization || 'ServeSphere Foundation'
       }
     });
   } catch (err: any) {
@@ -165,14 +190,37 @@ router.get('/verify/:certificateId', async (req, res) => {
   }
 });
 
-// 4. Get certificate by ID
+// 4. Admin: List all certificates (placed before /:id so 'admin' route isn't shadowed)
+router.get('/admin/all', authenticateToken, requireAdmin, async (_req, res) => {
+  try {
+    const certificates = unwrap(
+      await supabase
+        .from('Certificate')
+        .select(`
+          *,
+          activity:Activity(id, title, category, date, startTime, endTime),
+          user:User(id, name, email)
+        `)
+        .order('createdAt', { ascending: false })
+    ) || [];
+    res.json(certificates);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 5. Get certificate by ID
 router.get('/:id', authenticateToken, async (req: AuthRequest, res) => {
   try {
     const id = req.params.id as string;
-    const cert = await prisma.certificate.findFirst({
-      where: { OR: [{ id }, { certificateId: id }] },
-      include: certInclude
-    });
+    const cert = unwrap(
+      await supabase
+        .from('Certificate')
+        .select(certSelect)
+        .or(`id.eq.${id},certificateId.eq.${id}`)
+        .limit(1)
+        .maybeSingle()
+    );
     if (!cert) return res.status(404).json({ error: 'Certificate not found' });
     if (req.user?.role !== 'ADMIN' && cert.userId !== req.user?.id) return res.status(403).json({ error: 'Access denied' });
     res.json(cert);
@@ -181,48 +229,43 @@ router.get('/:id', authenticateToken, async (req: AuthRequest, res) => {
   }
 });
 
-// 5. Admin: List all certificates
-router.get('/admin/all', authenticateToken, requireAdmin, async (_req, res) => {
-  try {
-    const certificates = await prisma.certificate.findMany({
-      include: {
-        activity: { select: { id: true, title: true, category: true, date: true, startTime: true, endTime: true } },
-        user: { select: { id: true, name: true, email: true } }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
-    res.json(certificates);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
 // 6. Admin: Update status
 router.put('/admin/:id/status', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    const id = req.params.id as string, { status, hours, rejectionReason } = req.body;
-    const cert = await prisma.certificate.findUnique({ where: { id }, include: { activity: true } });
+    const id = req.params.id as string;
+    const { status, hours, rejectionReason } = req.body;
+    const cert = unwrap(
+      await supabase
+        .from('Certificate')
+        .select('*, activity:Activity(title)')
+        .eq('id', id)
+        .maybeSingle()
+    );
     if (!cert) return res.status(404).json({ error: 'Certificate not found' });
 
-    const updated = await prisma.certificate.update({
-      where: { id },
-      data: {
-        status,
-        hours: hours !== undefined ? Math.max(0, parseFloat(Number(hours).toFixed(1))) : cert.hours,
-        rejectionReason: rejectionReason || null,
-        issueDate: status === 'ISSUED' ? new Date() : cert.issueDate
-      },
-      include: certInclude
-    });
+    const updated = unwrap(
+      await supabase
+        .from('Certificate')
+        .update({
+          status,
+          hours: hours !== undefined ? Math.max(0, parseFloat(Number(hours).toFixed(1))) : cert.hours,
+          rejectionReason: rejectionReason || null,
+          issueDate: status === 'ISSUED' ? new Date().toISOString() : cert.issueDate,
+          updatedAt: new Date().toISOString()
+        })
+        .eq('id', id)
+        .select(certSelect)
+        .single()
+    );
 
-    await prisma.notification.create({
-      data: {
+    unwrap(
+      await supabase.from('Notification').insert({
         userId: cert.userId,
         title: status === 'ISSUED' ? 'Certificate Approved! 🎓' : 'Certificate Status Update',
-        message: `Your certificate for "${cert.activity.title}" status is now ${status}.`,
+        message: `Your certificate for "${cert.activity?.title}" status is now ${status}.`,
         link: `/certificates/${updated.certificateId}`
-      }
-    });
+      })
+    );
 
     res.json(updated);
   } catch (err: any) {
@@ -236,59 +279,55 @@ router.post('/admin/direct-issue', authenticateToken, requireAdmin, async (req, 
     const { userId, activityId, hours, notes, noTime } = req.body;
     if (!userId || !activityId) return res.status(400).json({ error: 'User and Activity ID required' });
 
-    const [user, activity, part, existing] = await Promise.all([
-      prisma.user.findUnique({ where: { id: userId } }),
-      prisma.activity.findUnique({ where: { id: activityId } }),
-      prisma.participation.findUnique({ where: { userId_activityId: { userId, activityId } } }),
-      prisma.certificate.findUnique({ where: { userId_activityId: { userId, activityId } } })
+    const [userRes, actRes, partRes, existingRes] = await Promise.all([
+      supabase.from('User').select('*').eq('id', userId).maybeSingle(),
+      supabase.from('Activity').select('*').eq('id', activityId).maybeSingle(),
+      supabase.from('Participation').select('*').eq('userId', userId).eq('activityId', activityId).maybeSingle(),
+      supabase.from('Certificate').select('*').eq('userId', userId).eq('activityId', activityId).maybeSingle()
     ]);
+
+    const user = unwrap(userRes);
+    const activity = unwrap(actRes);
+    const part = unwrap(partRes);
+    const existing = unwrap(existingRes);
+
     if (!user || !activity) return res.status(404).json({ error: 'User or Activity not found' });
 
-    let finalHours = 0;
-    if (noTime === true) {
-      finalHours = 0;
-    } else if (hours !== undefined && hours !== null && !isNaN(Number(hours))) {
-      finalHours = Math.max(0, parseFloat(Number(hours).toFixed(1)));
-    } else if (part?.totalHours && part.totalHours > 0) {
-      finalHours = parseFloat(part.totalHours.toFixed(1));
-    } else {
-      finalHours = calcHours(activity.startTime, activity.endTime);
-    }
+    const finalHours = resolveCertHours({ noTime, hours }, part, activity);
 
     const certificateId = existing?.certificateId || genCertId();
-    const certificate = await prisma.certificate.upsert({
-      where: { userId_activityId: { userId, activityId } },
-      update: {
-        status: 'ISSUED',
-        hours: finalHours,
-        participationId: part?.id || null,
-        notes: notes || null,
-        issueDate: new Date(),
-        recipientName: user.name,
-        activityTitle: activity.title
-      },
-      create: {
-        certificateId,
-        userId,
-        activityId,
-        participationId: part?.id || null,
-        status: 'ISSUED',
-        hours: finalHours,
-        recipientName: user.name,
-        activityTitle: activity.title,
-        notes: notes || null,
-        qrCodeUrl: `/verify/${certificateId}`
-      },
-      include: certInclude
-    });
+    const certificate = unwrap(
+      await supabase
+        .from('Certificate')
+        .upsert(
+          {
+            certificateId,
+            userId,
+            activityId,
+            participationId: part?.id || null,
+            status: 'ISSUED',
+            hours: finalHours,
+            recipientName: user.name,
+            activityTitle: activity.title,
+            notes: notes || null,
+            qrCodeUrl: `/verify/${certificateId}`,
+            issueDate: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+          },
+          { onConflict: 'userId,activityId' }
+        )
+        .select(certSelect)
+        .single()
+    );
 
-    await prisma.notification.create({
-      data: {
-        userId, title: 'Certificate Awarded! 🎓',
+    unwrap(
+      await supabase.from('Notification').insert({
+        userId,
+        title: 'Certificate Awarded! 🎓',
         message: `You have been awarded a certificate for completing "${activity.title}".`,
         link: `/certificates/${certificate.certificateId}`
-      }
-    });
+      })
+    );
 
     res.json({ message: 'Certificate issued successfully', certificate });
   } catch (err: any) {

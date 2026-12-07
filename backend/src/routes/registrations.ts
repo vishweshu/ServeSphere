@@ -1,5 +1,5 @@
 import express from 'express';
-import prisma from '../utils/prisma';
+import supabase, { unwrap } from '../utils/supabase';
 import { authenticateToken, AuthRequest, requireAdmin } from '../middleware/auth';
 
 const router = express.Router();
@@ -10,37 +10,42 @@ router.get('/my-registrations', authenticateToken, async (req: AuthRequest, res)
     const userId = req.user?.id;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
-    const registrations = await prisma.registration.findMany({
-      where: { userId },
-      include: {
-        activity: {
-          include: {
-            organizer: { select: { name: true, organization: true } },
-            group: { select: { id: true, name: true } }
-          }
-        }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
+    const registrations = unwrap(
+      await supabase
+        .from('Registration')
+        .select(`
+          *,
+          activity:Activity(
+            *,
+            organizer:User!organizerId(name, organization),
+            group:Group(id, name)
+          )
+        `)
+        .eq('userId', userId)
+        .order('createdAt', { ascending: false })
+    );
 
-    res.json(registrations);
+    res.json(registrations || []);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
 });
 
 // 2. Admin: Get all registrations
-router.get('/', authenticateToken, requireAdmin, async (req: AuthRequest, res) => {
+router.get('/', authenticateToken, requireAdmin, async (_req: AuthRequest, res) => {
   try {
-    const registrations = await prisma.registration.findMany({
-      include: {
-        user: { select: { id: true, name: true, email: true, phone: true } },
-        activity: { select: { id: true, title: true, category: true, date: true, startTime: true, endTime: true, location: true } }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
+    const registrations = unwrap(
+      await supabase
+        .from('Registration')
+        .select(`
+          *,
+          user:User(id, name, email, phone),
+          activity:Activity(id, title, category, date, startTime, endTime, location)
+        `)
+        .order('createdAt', { ascending: false })
+    );
 
-    res.json(registrations);
+    res.json(registrations || []);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -52,33 +57,35 @@ router.put('/:id/status', authenticateToken, requireAdmin, async (req: AuthReque
     const id = req.params.id as string;
     const { status } = req.body;
 
-    const registration = await prisma.registration.findUnique({
-      where: { id },
-      include: { activity: true, user: true }
-    });
+    const registration = unwrap(
+      await supabase
+        .from('Registration')
+        .select('*, activity:Activity(title)')
+        .eq('id', id)
+        .maybeSingle()
+    );
 
     if (!registration) {
       return res.status(404).json({ error: 'Registration not found' });
     }
 
-    const updated = await prisma.registration.update({
-      where: { id },
-      data: { status },
-      include: {
-        user: { select: { id: true, name: true, email: true } },
-        activity: { select: { id: true, title: true } }
-      }
-    });
+    const updated = unwrap(
+      await supabase
+        .from('Registration')
+        .update({ status, updatedAt: new Date().toISOString() })
+        .eq('id', id)
+        .select('*, user:User(id, name, email), activity:Activity(id, title)')
+        .single()
+    );
 
-    // Notify volunteer on status update
-    await prisma.notification.create({
-      data: {
+    unwrap(
+      await supabase.from('Notification').insert({
         userId: registration.userId,
         title: `Registration ${status === 'APPROVED' ? 'Approved! ✅' : status === 'COMPLETED' ? 'Completed! 🎖️' : 'Updated'}`,
-        message: `Your registration for "${registration.activity.title}" is now marked as ${status}.`,
+        message: `Your registration for "${registration.activity?.title}" is now marked as ${status}.`,
         link: '/dashboard'
-      }
-    });
+      })
+    );
 
     res.json(updated);
   } catch (err: any) {

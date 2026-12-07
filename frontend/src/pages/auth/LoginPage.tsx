@@ -17,7 +17,7 @@ import api from '@/utils/api';
 import { Button } from '@/components/Button';
 import { Input } from '@/components/Input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/Card';
-import { HeartHandshake, ShieldCheck, Sparkles, UserCheck } from 'lucide-react';
+import { HeartHandshake, ShieldCheck, UserCheck } from 'lucide-react';
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -72,14 +72,11 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium leading-none" htmlFor="email">Email</label>
-              <Input id="email" type="email" placeholder="m@example.com" {...register('email')} />
+              <Input id="email" type="email" placeholder="you@example.com" {...register('email')} />
               {errors.email && <p className="text-sm text-destructive">{errors.email.message}</p>}
             </div>
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-sm font-medium leading-none" htmlFor="password">Password</label>
-                <Link to="#" className="text-sm text-primary hover:underline">Forgot password?</Link>
-              </div>
+              <label className="text-sm font-medium leading-none" htmlFor="password">Password</label>
               <Input id="password" type="password" {...register('password')} />
               {errors.password && <p className="text-sm text-destructive">{errors.password.message}</p>}
             </div>
@@ -91,10 +88,7 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <div className="mt-5 pt-4 border-t border-border/60 space-y-2.5">
-            <p className="text-xs font-semibold text-muted-foreground flex items-center justify-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-emerald-600" /> Instant 1-Click Demo Login
-            </p>
+          <div className="mt-5 pt-4 border-t border-border/60">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <Button
                 type="button"

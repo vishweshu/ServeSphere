@@ -1,7 +1,6 @@
-
 import express from 'express';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import prisma from '../utils/prisma';
+import supabase, { unwrap } from '../utils/supabase';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
 const router = express.Router();
@@ -13,38 +12,46 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     const userId = req.user?.id;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      include: {
-        skills: { include: { skill: true } },
-        interests: { include: { interest: true } },
-      }
-    });
+    const [userRes, actRes] = await Promise.all([
+      supabase
+        .from('User')
+        .select(`
+          *,
+          skills:UserSkill(skill:Skill(*)),
+          interests:UserInterest(interest:Interest(*))
+        `)
+        .eq('id', userId)
+        .maybeSingle(),
+      supabase
+        .from('Activity')
+        .select(`
+          *,
+          skills:ActivitySkill(skill:Skill(*)),
+          interests:ActivityInterest(interest:Interest(*))
+        `)
+        .eq('status', 'PUBLISHED')
+    ]);
 
-    const activities = await prisma.activity.findMany({
-      where: { status: 'PUBLISHED' },
-      include: {
-        skills: { include: { skill: true } },
-        interests: { include: { interest: true } },
-      }
-    });
+    const user = unwrap(userRes);
+    const activities = unwrap(actRes) || [];
 
     if (!user || activities.length === 0) {
       return res.json([]);
     }
 
     if (!process.env.GEMINI_API_KEY) {
-      // Fallback rule-based matching
-      return res.json(activities.slice(0, 3).map(a => ({
-        activity: a,
-        matchScore: 80,
-        reason: 'Recommended based on general platform activity.'
-      })));
+      return res.json(
+        activities.slice(0, 3).map((a: any) => ({
+          activity: a,
+          matchScore: 80,
+          reason: 'Recommended based on general platform activity.'
+        }))
+      );
     }
 
-    let recommendations = [];
+    let recommendations: any[] = [];
     try {
-      const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+      const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
       const prompt = `
         You are an AI recommendation engine for a community service platform.
         Given a user's profile and a list of available activities, recommend the top 3 most suitable activities.
@@ -53,17 +60,21 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
         Name: ${user.name}
         City: ${user.city || 'Unknown'}
         Bio: ${user.bio || 'None'}
-        Skills: ${user.skills.map(s => s.skill.name).join(', ') || 'None specified'}
-        Interests: ${user.interests.map(i => i.interest.name).join(', ') || 'None specified'}
+        Skills: ${(user.skills || []).map((s: any) => s.skill?.name).filter(Boolean).join(', ') || 'None specified'}
+        Interests: ${(user.interests || []).map((i: any) => i.interest?.name).filter(Boolean).join(', ') || 'None specified'}
         
         Available Activities:
-        ${activities.map(a => `
+        ${activities
+          .map(
+            (a: any) => `
           ID: ${a.id}
           Title: ${a.title}
           Category: ${a.category}
           Location: ${a.location}
           Description: ${a.description}
-        `).join('\n')}
+        `
+          )
+          .join('\n')}
         
         Return ONLY a JSON array of objects with the following format:
         [
@@ -80,22 +91,25 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
       const text = response.text().replace(/```json/g, '').replace(/```/g, '').trim();
       recommendations = JSON.parse(text);
     } catch {
-      // Graceful fallback to rule-based recommendations
-      return res.json(activities.slice(0, 3).map((a, i) => ({
-        activity: a,
-        matchScore: 90 - i * 5,
-        reason: 'Recommended matching your volunteer interests and active community opportunities.'
-      })));
+      return res.json(
+        activities.slice(0, 3).map((a: any, i: number) => ({
+          activity: a,
+          matchScore: 90 - i * 5,
+          reason: 'Recommended matching your volunteer interests and active community opportunities.'
+        }))
+      );
     }
 
-    const enrichedRecommendations = recommendations.map((rec: any) => {
-      const activity = activities.find(a => a.id === rec.activityId);
-      return {
-        activity,
-        matchScore: rec.matchScore,
-        reason: rec.reason
-      };
-    }).filter((rec: any) => rec.activity !== undefined);
+    const enrichedRecommendations = recommendations
+      .map((rec: any) => {
+        const activity = activities.find((a: any) => a.id === rec.activityId);
+        return {
+          activity,
+          matchScore: rec.matchScore,
+          reason: rec.reason
+        };
+      })
+      .filter((rec: any) => rec.activity !== undefined);
 
     res.json(enrichedRecommendations);
   } catch (err: any) {

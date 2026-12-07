@@ -29,6 +29,11 @@ export default function AdminDashboardPage() {
     }
   });
 
+  const { data: stats } = useQuery({
+    queryKey: ['public-stats'],
+    queryFn: async () => (await api.get('/stats')).data
+  });
+
   const publishedCount = activities?.filter((a: any) => a.status === 'PUBLISHED').length || 0;
   const completedCount = activities?.filter((a: any) => a.status === 'COMPLETED').length || 0;
 
@@ -48,12 +53,12 @@ export default function AdminDashboardPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Total Volunteers</CardTitle>
+            <CardTitle className="text-sm font-medium">Registered Volunteers</CardTitle>
             <Users className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">124</div>
-            <p className="text-xs text-muted-foreground mt-1">+12% from last month</p>
+            <div className="text-2xl font-bold">{stats ? stats.volunteersCount : '—'}</div>
+            <p className="text-xs text-muted-foreground mt-1">{stats ? `${stats.pendingRegistrations} pending registrations` : 'Platform total'}</p>
           </CardContent>
         </Card>
         <Card>
@@ -82,7 +87,7 @@ export default function AdminDashboardPage() {
             <CheckCircle className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">1,248</div>
+            <div className="text-2xl font-bold">{stats ? `${stats.verifiedHours} hrs` : '—'}</div>
             <p className="text-xs text-muted-foreground mt-1">Verified total</p>
           </CardContent>
         </Card>

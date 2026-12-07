@@ -1,45 +1,57 @@
 import 'dotenv/config';
-import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
+import supabase, { unwrap } from './utils/supabase';
 
-const prisma = new PrismaClient();
+async function clearTable(table: string) {
+  unwrap(await supabase.from(table).delete().neq('id', ''));
+}
 
 async function main() {
-  console.log('Seeding database with rich ServeSphere communities, activities, volunteers, attendance, and certificates...');
+  console.log('Seeding Supabase with ServeSphere communities, activities, volunteers, attendance, and certificates...');
 
   const adminPassword = await bcrypt.hash('Admin@12345', 10);
   const volPassword = await bcrypt.hash('Volunteer@12345', 10);
 
-  // 1. Admins
-  const admin = await prisma.user.upsert({
-    where: { email: 'admin@servesphere.demo' },
-    update: { passwordHash: adminPassword, globalRole: 'ADMIN' },
-    create: {
-      email: 'admin@servesphere.demo',
-      passwordHash: adminPassword,
-      name: 'Dr. Sarah Jenkins',
-      organization: 'ServeSphere Foundation & Community Network',
-      globalRole: 'ADMIN',
-      city: 'Mumbai',
-      phone: '+91 98201 11223',
-      bio: 'Director of Civic Mobilization and Volunteer Accreditation at ServeSphere Foundation.'
-    },
-  });
+  // 1. Upsert Admins
+  const admin = unwrap(
+    await supabase
+      .from('User')
+      .upsert(
+        {
+          email: 'admin@servesphere.demo',
+          passwordHash: adminPassword,
+          name: 'Dr. Sarah Jenkins',
+          organization: 'ServeSphere Foundation & Community Network',
+          globalRole: 'ADMIN',
+          city: 'Mumbai',
+          phone: '+91 98201 11223',
+          bio: 'Director of Civic Mobilization and Volunteer Accreditation at ServeSphere Foundation.'
+        },
+        { onConflict: 'email' }
+      )
+      .select()
+      .single()
+  );
 
-  const admin2 = await prisma.user.upsert({
-    where: { email: 'rohan.mehta@servesphere.demo' },
-    update: { passwordHash: adminPassword, globalRole: 'ADMIN' },
-    create: {
-      email: 'rohan.mehta@servesphere.demo',
-      passwordHash: adminPassword,
-      name: 'Rohan Mehta',
-      organization: 'ServeSphere Regional Operations',
-      globalRole: 'ADMIN',
-      city: 'Pune',
-      phone: '+91 98220 44556',
-      bio: 'Regional Program Coordinator overseeing urban sustainability and disaster relief chapters.'
-    },
-  });
+  const admin2 = unwrap(
+    await supabase
+      .from('User')
+      .upsert(
+        {
+          email: 'rohan.mehta@servesphere.demo',
+          passwordHash: adminPassword,
+          name: 'Rohan Mehta',
+          organization: 'ServeSphere Regional Operations',
+          globalRole: 'ADMIN',
+          city: 'Pune',
+          phone: '+91 98220 44556',
+          bio: 'Regional Program Coordinator overseeing urban sustainability and disaster relief communities.'
+        },
+        { onConflict: 'email' }
+      )
+      .select()
+      .single()
+  );
 
   // 2. Demo Volunteers
   const volunteerSeeds = [
@@ -145,22 +157,21 @@ async function main() {
     }
   ];
 
-  // Clear dependent records so re-seeding stays idempotent
-  await prisma.notification.deleteMany();
-  await prisma.task.deleteMany();
-  await prisma.certificate.deleteMany();
-  await prisma.participation.deleteMany();
-  await prisma.registration.deleteMany();
-  await prisma.activitySkill.deleteMany();
-  await prisma.activityInterest.deleteMany();
-  await prisma.activityRole.deleteMany();
-  await prisma.activity.deleteMany();
-  await prisma.groupMember.deleteMany();
-  await prisma.group.deleteMany();
-  await prisma.userSkill.deleteMany();
-  await prisma.userInterest.deleteMany();
+  // Clear dependent tables in reverse dependency order
+  await clearTable('Notification');
+  await clearTable('Task');
+  await clearTable('Certificate');
+  await clearTable('Participation');
+  await clearTable('Registration');
+  await clearTable('ActivitySkill');
+  await clearTable('ActivityInterest');
+  await clearTable('ActivityRole');
+  await clearTable('Activity');
+  await clearTable('GroupMember');
+  await clearTable('Group');
+  await clearTable('UserSkill');
+  await clearTable('UserInterest');
 
-  // Upsert skills & interests
   const skillNames = [
     'First Aid & CPR',
     'Environmental Conservation',
@@ -184,52 +195,51 @@ async function main() {
     'Food Security'
   ];
 
-  const skillMap = new Map<string, string>();
-  for (const name of skillNames) {
-    const s = await prisma.skill.upsert({ where: { name }, update: {}, create: { name } });
-    skillMap.set(name, s.id);
-  }
+  const skillRows = unwrap(
+    await supabase.from('Skill').upsert(skillNames.map(name => ({ name })), { onConflict: 'name' }).select()
+  ) || [];
+  const skillMap = new Map<string, string>(skillRows.map((s: any) => [s.name, s.id]));
 
-  const interestMap = new Map<string, string>();
-  for (const name of interestNames) {
-    const i = await prisma.interest.upsert({ where: { name }, update: {}, create: { name } });
-    interestMap.set(name, i.id);
-  }
+  const interestRows = unwrap(
+    await supabase.from('Interest').upsert(interestNames.map(name => ({ name })), { onConflict: 'name' }).select()
+  ) || [];
+  const interestMap = new Map<string, string>(interestRows.map((i: any) => [i.name, i.id]));
 
   const users: Record<string, any> = {};
   for (const v of volunteerSeeds) {
-    const user = await prisma.user.upsert({
-      where: { email: v.email },
-      update: {
-        passwordHash: volPassword,
-        name: v.name,
-        city: v.city,
-        phone: v.phone,
-        organization: v.organization,
-        bio: v.bio,
-        globalRole: 'VOLUNTEER'
-      },
-      create: {
-        email: v.email,
-        passwordHash: volPassword,
-        name: v.name,
-        city: v.city,
-        phone: v.phone,
-        organization: v.organization,
-        bio: v.bio,
-        globalRole: 'VOLUNTEER'
-      }
-    });
+    const user = unwrap(
+      await supabase
+        .from('User')
+        .upsert(
+          {
+            email: v.email,
+            passwordHash: volPassword,
+            name: v.name,
+            city: v.city,
+            phone: v.phone,
+            organization: v.organization,
+            bio: v.bio,
+            globalRole: 'VOLUNTEER',
+            updatedAt: new Date().toISOString()
+          },
+          { onConflict: 'email' }
+        )
+        .select()
+        .single()
+    );
     users[v.email] = user;
 
-    for (const sName of v.skills) {
-      const skillId = skillMap.get(sName);
-      if (skillId) await prisma.userSkill.create({ data: { userId: user.id, skillId } });
-    }
-    for (const iName of v.interests) {
-      const interestId = interestMap.get(iName);
-      if (interestId) await prisma.userInterest.create({ data: { userId: user.id, interestId } });
-    }
+    const uSkills = v.skills
+      .map(sName => skillMap.get(sName))
+      .filter((id): id is string => Boolean(id))
+      .map(skillId => ({ userId: user.id, skillId }));
+    if (uSkills.length) unwrap(await supabase.from('UserSkill').insert(uSkills));
+
+    const uInterests = v.interests
+      .map(iName => interestMap.get(iName))
+      .filter((id): id is string => Boolean(id))
+      .map(interestId => ({ userId: user.id, interestId }));
+    if (uInterests.length) unwrap(await supabase.from('UserInterest').insert(uInterests));
   }
 
   const alex = users['volunteer@servesphere.demo'];
@@ -243,7 +253,7 @@ async function main() {
   const dev = users['dev.kapoor@servesphere.demo'];
   const tara = users['tara.desai@servesphere.demo'];
 
-  // 3. Create Communities (8 communities)
+  // 3. Create 8 Communities
   const communitySpecs = [
     {
       key: 'eco',
@@ -263,7 +273,6 @@ async function main() {
       joinCode: 'RED2026',
       isPrivate: true,
       creatorId: admin.id,
-      // Alex is intentionally NOT in this private community so join-key flow can be demoed
       members: [priya, vikram, tara]
     },
     {
@@ -330,31 +339,34 @@ async function main() {
 
   const communities: Record<string, any> = {};
   for (const c of communitySpecs) {
-    const created = await prisma.group.create({
-      data: {
-        name: c.name,
-        description: c.description,
-        category: c.category,
-        joinCode: c.joinCode,
-        isPrivate: c.isPrivate,
-        creatorId: c.creatorId,
-        members: {
-          create: [
-            { userId: c.creatorId, role: 'ADMIN', status: 'ACTIVE' },
-            ...c.members
-              .filter(m => m.id !== c.creatorId)
-              .map(m => ({ userId: m.id, role: 'MEMBER', status: 'ACTIVE' }))
-          ]
-        }
-      }
-    });
+    const created = unwrap(
+      await supabase
+        .from('Group')
+        .insert({
+          name: c.name,
+          description: c.description,
+          category: c.category,
+          joinCode: c.joinCode,
+          isPrivate: c.isPrivate,
+          creatorId: c.creatorId
+        })
+        .select()
+        .single()
+    );
     communities[c.key] = created;
+
+    const memberRows = [
+      { groupId: created.id, userId: c.creatorId, role: 'ADMIN', status: 'ACTIVE' },
+      ...c.members
+        .filter(m => m.id !== c.creatorId)
+        .map(m => ({ groupId: created.id, userId: m.id, role: 'MEMBER', status: 'ACTIVE' }))
+    ];
+    unwrap(await supabase.from('GroupMember').insert(memberRows));
   }
 
-  // Helper for relative dates
-  const daysFromNow = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  const daysFromNow = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
 
-  // 4. Create 14 Activities (mix of active/upcoming, public/community, and completed)
+  // 4. Create 14 Activities
   const activitySpecs = [
     {
       key: 'a1',
@@ -626,51 +638,55 @@ async function main() {
 
   const activities: Record<string, any> = {};
   for (const spec of activitySpecs) {
-    const created = await prisma.activity.create({
-      data: {
-        title: spec.title,
-        description: spec.description,
-        category: spec.category,
-        date: spec.date,
-        startTime: spec.startTime,
-        endTime: spec.endTime,
-        location: spec.location,
-        capacity: spec.capacity,
-        checkInCode: spec.checkInCode,
-        objectives: spec.objectives,
-        requirements: spec.requirements,
-        status: spec.status,
-        organizerId: spec.organizerId,
-        groupId: spec.groupId
-      }
-    });
+    const created = unwrap(
+      await supabase
+        .from('Activity')
+        .insert({
+          title: spec.title,
+          description: spec.description,
+          category: spec.category,
+          date: spec.date,
+          startTime: spec.startTime,
+          endTime: spec.endTime,
+          location: spec.location,
+          capacity: spec.capacity,
+          checkInCode: spec.checkInCode,
+          objectives: spec.objectives,
+          requirements: spec.requirements,
+          status: spec.status,
+          organizerId: spec.organizerId,
+          groupId: spec.groupId
+        })
+        .select()
+        .single()
+    );
     activities[spec.key] = created;
 
-    for (const sName of spec.skills) {
-      const skillId = skillMap.get(sName);
-      if (skillId) await prisma.activitySkill.create({ data: { activityId: created.id, skillId } });
-    }
-    for (const iName of spec.interests) {
-      const interestId = interestMap.get(iName);
-      if (interestId) await prisma.activityInterest.create({ data: { activityId: created.id, interestId } });
-    }
+    const aSkills = spec.skills
+      .map(sName => skillMap.get(sName))
+      .filter((id): id is string => Boolean(id))
+      .map(skillId => ({ activityId: created.id, skillId }));
+    if (aSkills.length) unwrap(await supabase.from('ActivitySkill').insert(aSkills));
+
+    const aInterests = spec.interests
+      .map(iName => interestMap.get(iName))
+      .filter((id): id is string => Boolean(id))
+      .map(interestId => ({ activityId: created.id, interestId }));
+    if (aInterests.length) unwrap(await supabase.from('ActivityInterest').insert(aInterests));
   }
 
-  // 5. Registrations (mix of APPROVED, PENDING, COMPLETED)
+  // 5. Registrations
   const registrationsData = [
-    // Alex Rivera
     { user: alex, activity: activities.a1, status: 'APPROVED' },
     { user: alex, activity: activities.a2, status: 'APPROVED' },
     { user: alex, activity: activities.a5, status: 'PENDING' },
     { user: alex, activity: activities.a4, status: 'COMPLETED' },
     { user: alex, activity: activities.a13, status: 'COMPLETED' },
     { user: alex, activity: activities.a14, status: 'COMPLETED' },
-    // Priya Sharma
     { user: priya, activity: activities.a3, status: 'APPROVED' },
     { user: priya, activity: activities.a8, status: 'APPROVED' },
     { user: priya, activity: activities.a9, status: 'APPROVED' },
     { user: priya, activity: activities.a13, status: 'COMPLETED' },
-    // Other volunteers
     { user: aarav, activity: activities.a2, status: 'APPROVED' },
     { user: aarav, activity: activities.a6, status: 'APPROVED' },
     { user: aarav, activity: activities.a13, status: 'COMPLETED' },
@@ -690,37 +706,34 @@ async function main() {
     { user: dev, activity: activities.a4, status: 'COMPLETED' },
     { user: tara, activity: activities.a5, status: 'PENDING' },
     { user: tara, activity: activities.a8, status: 'APPROVED' },
-    { user: tara, activity: activities.a14, status: 'COMPLETED' },
+    { user: tara, activity: activities.a14, status: 'COMPLETED' }
   ];
 
-  for (const r of registrationsData) {
-    await prisma.registration.create({
-      data: { userId: r.user.id, activityId: r.activity.id, status: r.status }
-    });
-  }
+  unwrap(
+    await supabase
+      .from('Registration')
+      .insert(registrationsData.map(r => ({ userId: r.user.id, activityId: r.activity.id, status: r.status })))
+  );
 
-  // 6. Participations (Active check-ins + completed shifts)
-  // Alex active shift on a1 (live stopwatch!)
-  await prisma.participation.create({
-    data: {
-      userId: alex.id,
-      activityId: activities.a1.id,
-      checkInTime: new Date(Date.now() - 45 * 60 * 1000),
-      status: 'CHECKED_IN',
-      verificationMethod: 'PASSCODE'
-    }
-  });
-
-  // Dev active shift on a1
-  await prisma.participation.create({
-    data: {
-      userId: dev.id,
-      activityId: activities.a1.id,
-      checkInTime: new Date(Date.now() - 30 * 60 * 1000),
-      status: 'CHECKED_IN',
-      verificationMethod: 'QR_CODE'
-    }
-  });
+  // 6. Participations
+  unwrap(
+    await supabase.from('Participation').insert([
+      {
+        userId: alex.id,
+        activityId: activities.a1.id,
+        checkInTime: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
+        status: 'CHECKED_IN',
+        verificationMethod: 'PASSCODE'
+      },
+      {
+        userId: dev.id,
+        activityId: activities.a1.id,
+        checkInTime: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
+        status: 'CHECKED_IN',
+        verificationMethod: 'QR_CODE'
+      }
+    ])
+  );
 
   const completedParticipations = [
     { key: 'pAlexA4', user: alex, activity: activities.a4, daysAgo: 4, hours: 5.0, method: 'QR_CODE' },
@@ -739,20 +752,24 @@ async function main() {
   for (const cp of completedParticipations) {
     const start = new Date(Date.now() - cp.daysAgo * 24 * 3600000);
     const end = new Date(start.getTime() + cp.hours * 3600000);
-    participations[cp.key] = await prisma.participation.create({
-      data: {
-        userId: cp.user.id,
-        activityId: cp.activity.id,
-        checkInTime: start,
-        checkOutTime: end,
-        totalHours: cp.hours,
-        status: 'COMPLETED',
-        verificationMethod: cp.method
-      }
-    });
+    participations[cp.key] = unwrap(
+      await supabase
+        .from('Participation')
+        .insert({
+          userId: cp.user.id,
+          activityId: cp.activity.id,
+          checkInTime: start.toISOString(),
+          checkOutTime: end.toISOString(),
+          totalHours: cp.hours,
+          status: 'COMPLETED',
+          verificationMethod: cp.method
+        })
+        .select()
+        .single()
+    );
   }
 
-  // 7. Certificates (ISSUED + PENDING requests for admin approval queue)
+  // 7. Certificates
   const certificateSpecs = [
     {
       certificateId: 'CERT-2026-ECO981',
@@ -844,9 +861,9 @@ async function main() {
     }
   ];
 
-  for (const cert of certificateSpecs) {
-    await prisma.certificate.create({
-      data: {
+  unwrap(
+    await supabase.from('Certificate').insert(
+      certificateSpecs.map(cert => ({
         certificateId: cert.certificateId,
         userId: cert.user.id,
         activityId: cert.activity.id,
@@ -859,13 +876,13 @@ async function main() {
         feedback: cert.feedback,
         qrCodeUrl: `/verify/${cert.certificateId}`,
         issueDate: daysFromNow(-cert.daysAgo)
-      }
-    });
-  }
+      }))
+    )
+  );
 
   // 8. Activity Tasks
-  await prisma.task.createMany({
-    data: [
+  unwrap(
+    await supabase.from('Task').insert([
       {
         activityId: activities.a1.id,
         title: 'Sapling Staging & Soil Prep',
@@ -902,12 +919,12 @@ async function main() {
         status: 'IN_PROGRESS',
         estimatedHours: 2.0
       }
-    ]
-  });
+    ])
+  );
 
   // 9. Notifications
-  await prisma.notification.createMany({
-    data: [
+  unwrap(
+    await supabase.from('Notification').insert([
       {
         userId: alex.id,
         title: 'Certificate Issued: Coastal Cleanup',
@@ -926,10 +943,10 @@ async function main() {
         message: 'Your certificate request for Youth Career Mentorship is awaiting admin approval.',
         link: '/my-certificates'
       }
-    ]
-  });
+    ])
+  );
 
-  console.log('✅ Database seeded successfully!');
+  console.log('✅ Supabase database seeded successfully!');
   console.log(`   Users: ${volunteerSeeds.length + 2} (2 Admins, ${volunteerSeeds.length} Volunteers)`);
   console.log(`   Communities: ${communitySpecs.length}`);
   console.log(`   Activities: ${activitySpecs.length}`);
@@ -941,7 +958,4 @@ main()
   .catch((e) => {
     console.error(e);
     process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
   });
