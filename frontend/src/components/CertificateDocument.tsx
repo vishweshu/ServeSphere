@@ -111,8 +111,8 @@ export const CertificateDocument: React.FC<Props> = ({ certificate, onClose, sho
       )}
 
       {/* CERTIFICATE DOCUMENT CONTAINER */}
-      <div className="printable-certificate w-full bg-[#fdfbf7] text-slate-900 rounded-2xl shadow-2xl p-6 sm:p-12 relative overflow-hidden border-[12px] border-[#133e2f] select-none">
-        <div className="border-[2px] border-[#c5a059] p-4 sm:p-8 rounded-lg relative h-full flex flex-col justify-between min-h-[580px] bg-[radial-gradient(#eeddb6_1px,transparent_1px)] [background-size:16px_16px]">
+      <div className="printable-certificate w-full bg-[#fdfbf7] text-slate-900 rounded-2xl shadow-2xl p-3 sm:p-12 relative overflow-hidden border-[6px] sm:border-[12px] border-[#133e2f] select-none">
+        <div className="border-[2px] border-[#c5a059] p-4 sm:p-8 rounded-lg relative h-full flex flex-col justify-between min-h-[420px] sm:min-h-[580px] bg-[radial-gradient(#eeddb6_1px,transparent_1px)] [background-size:16px_16px]">
           
           {/* Corner Flourishes */}
           <div className="absolute top-2 left-2 w-8 h-8 border-t-2 border-l-2 border-[#c5a059]" />
@@ -161,8 +161,8 @@ export const CertificateDocument: React.FC<Props> = ({ certificate, onClose, sho
           </div>
 
           {/* Footer */}
-          <div className="pt-4 border-t border-[#dfcb9e]/70 grid grid-cols-3 items-end gap-2 sm:gap-6">
-            <div className="text-left space-y-1">
+          <div className="pt-4 border-t border-[#dfcb9e]/70 grid grid-cols-1 sm:grid-cols-3 items-center sm:items-end gap-4 sm:gap-6">
+            <div className="text-center sm:text-left space-y-1">
               <div className="font-mono text-[10px] sm:text-xs text-slate-600"><span className="text-slate-400 block">ISSUE DATE</span><span className="font-bold text-slate-800">{dateStr}</span></div>
               <div className="font-mono text-[10px] sm:text-xs text-slate-600"><span className="text-slate-400 block">CREDENTIAL ID</span><span className="font-bold text-[#133e2f]">{certificate.certificateId}</span></div>
             </div>
@@ -176,10 +176,10 @@ export const CertificateDocument: React.FC<Props> = ({ certificate, onClose, sho
               </div>
             </div>
 
-            <div className="flex flex-col items-end text-right space-y-1">
+            <div className="flex flex-col items-center sm:items-end text-center sm:text-right space-y-1">
               <div className="flex items-center space-x-2">
                 <div className="bg-white p-1 rounded border border-slate-200 shadow-sm"><QRCodeSVG value={verifyUrl} size={46} level="M" fgColor="#133e2f" /></div>
-                <div className="text-right">
+                <div className="text-left sm:text-right">
                   <div className="font-serif-cert italic text-sm sm:text-base text-[#133e2f] font-bold border-b border-slate-400 pb-0.5">{organizer}</div>
                   <div className="text-[9px] sm:text-[11px] text-slate-500 font-medium">{org}</div>
                 </div>

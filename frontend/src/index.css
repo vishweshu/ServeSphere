@@ -65,7 +65,8 @@
   }
 
   html, body {
-    @apply min-h-screen text-foreground font-sans antialiased transition-colors duration-200;
+    @apply min-h-screen text-foreground font-sans antialiased transition-colors duration-200 overflow-x-hidden;
+    min-height: 100dvh;
     background-color: var(--page-bg);
     background-image:
       radial-gradient(at 14% 12%, rgba(245, 158, 11, 0.1) 0px, transparent 48%),
@@ -73,7 +74,21 @@
       radial-gradient(at 75% 86%, rgba(20, 184, 166, 0.08) 0px, transparent 45%),
       radial-gradient(rgba(120, 113, 108, 0.075) 1px, transparent 1px);
     background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px;
-    background-attachment: fixed;
+    background-attachment: scroll;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  @media (min-width: 768px) {
+    html, body {
+      background-attachment: fixed;
+    }
+  }
+
+  @media (max-width: 640px) {
+    input, select, textarea {
+      font-size: 16px !important;
+    }
   }
 }
 

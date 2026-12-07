@@ -3,100 +3,90 @@
  * Source File: frontend/src/layouts/MainLayout.tsx
  * Author: Written by Programmer / Developer
  * Project: ServeSphere - Volunteer & Community Service Management Portal
- * Description: Primary shell layout containing global navigation, role-based links, 
- *              and footer.
+ * Description: Primary shell layout containing responsive navigation, role-based
+ *              links, mobile drawer menu, and footer.
  * ============================================================================
  */
 
-import { Outlet, Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
-import { HeartHandshake, LogOut, Award, ShieldCheck, User, Users } from 'lucide-react';
+import { HeartHandshake, LogOut, Award, ShieldCheck, User, Users, Menu, X } from 'lucide-react';
 import { Button } from '@/components/Button';
 import ThemeToggle from '@/components/ThemeToggle';
 
 export default function MainLayout() {
   const { user, logout } = useAuthStore();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
 
   const handleLogout = () => {
     logout();
+    setMobileOpen(false);
     navigate('/');
   };
 
   const isAdmin = user?.role === 'ADMIN';
 
+  const navItems = [
+    ...(!isAdmin ? [{ to: '/activities', label: 'Explore Activities' }] : []),
+    { to: '/communities', label: 'Communities', icon: Users, iconClass: 'text-emerald-600' },
+    ...(user && !isAdmin
+      ? [
+          { to: '/my-certificates', label: 'My Certificates', icon: Award, iconClass: 'text-emerald-600' },
+          { to: '/profile', label: 'Profile', icon: User, iconClass: 'text-emerald-600' }
+        ]
+      : []),
+    ...(isAdmin
+      ? [
+          { to: '/admin/activities', label: 'Activities' },
+          { to: '/admin/registrations', label: 'Registrations' },
+          { to: '/admin/certificates', label: 'Certificates', icon: Award, iconClass: 'text-emerald-600' },
+          { to: '/admin/profile', label: 'Profile', icon: User, iconClass: 'text-violet-600' }
+        ]
+      : []),
+    { to: '/verify', label: 'Verify Credential', icon: ShieldCheck, iconClass: 'text-emerald-600' }
+  ];
+
   return (
-    <div className="min-h-screen flex flex-col relative">
-      <header className="sticky top-0 z-50 w-full border-b border-slate-200/70 dark:border-slate-800/80 bg-white/75 dark:bg-slate-900/75 backdrop-blur-xl shadow-2xs">
-        <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-          <Link to="/" className="flex items-center space-x-2">
+    <div className="min-h-[100dvh] flex flex-col relative">
+      <header className="sticky top-0 z-50 w-full border-b border-slate-200/70 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl shadow-2xs">
+        <div className="container mx-auto px-4 h-16 flex items-center justify-between gap-2">
+          <Link to="/" className="flex items-center space-x-2 shrink-0">
             <HeartHandshake className="h-6 w-6 text-primary" />
-            <span className="font-bold text-xl tracking-tight text-foreground">ServeSphere</span>
+            <span className="font-bold text-lg sm:text-xl tracking-tight text-foreground">ServeSphere</span>
           </Link>
-          
+
           <nav className="hidden md:flex items-center space-x-6 text-sm font-medium">
-            {/* Explore Activities — visible to everyone EXCEPT logged-in admins */}
-            {!isAdmin && (
-              <Link to="/activities" className="transition-colors hover:text-primary">
-                Explore Activities
-              </Link>
-            )}
-
-            {/* Communities — visible to everyone */}
-            <Link to="/communities" className="transition-colors hover:text-primary flex items-center gap-1">
-              <Users className="w-4 h-4 text-emerald-600" />
-              <span>Communities</span>
-            </Link>
-            
-            {/* Volunteer-only links */}
-            {user && !isAdmin && (
-              <>
-                <Link to="/my-certificates" className="transition-colors hover:text-primary flex items-center gap-1">
-                  <Award className="w-4 h-4 text-emerald-600" />
-                  <span>My Certificates</span>
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className="transition-colors hover:text-primary flex items-center gap-1 whitespace-nowrap"
+                >
+                  {Icon && <Icon className={`w-4 h-4 ${item.iconClass || ''}`} />}
+                  <span>{item.label}</span>
                 </Link>
-                <Link to="/profile" className="transition-colors hover:text-primary flex items-center gap-1">
-                  <User className="w-4 h-4 text-emerald-600" />
-                  <span>Profile</span>
-                </Link>
-              </>
-            )}
-
-            {/* Admin-only navigation links */}
-            {isAdmin && (
-              <>
-                <Link to="/admin/activities" className="transition-colors hover:text-primary">
-                  Activities
-                </Link>
-                <Link to="/admin/registrations" className="transition-colors hover:text-primary">
-                  Registrations
-                </Link>
-                <Link to="/admin/certificates" className="transition-colors hover:text-primary flex items-center gap-1">
-                  <Award className="w-4 h-4 text-emerald-600" />
-                  <span>Certificates</span>
-                </Link>
-                <Link to="/admin/profile" className="transition-colors hover:text-primary flex items-center gap-1">
-                  <User className="w-4 h-4 text-violet-600" />
-                  <span>Profile</span>
-                </Link>
-              </>
-            )}
-
-            <Link to="/verify" className="transition-colors hover:text-primary flex items-center gap-1 text-muted-foreground hover:text-foreground">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Verify Credential</span>
-            </Link>
+              );
+            })}
           </nav>
 
-          <div className="flex items-center space-x-3">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {user ? (
               <>
                 <Link to={isAdmin ? '/admin' : '/dashboard'}>
-                  <Button variant="ghost" size="sm" className="font-semibold text-xs">
+                  <Button variant="ghost" size="sm" className="font-semibold text-xs px-2.5 sm:px-3">
                     Dashboard
                   </Button>
                 </Link>
-                <Button variant="outline" size="sm" onClick={handleLogout} className="text-xs">
+                <Button variant="outline" size="sm" onClick={handleLogout} className="hidden sm:inline-flex text-xs">
                   <LogOut className="h-3.5 w-3.5 mr-1.5" />
                   Logout
                 </Button>
@@ -104,24 +94,78 @@ export default function MainLayout() {
             ) : (
               <>
                 <Link to="/login">
-                  <Button variant="ghost" size="sm" className="text-xs">Login</Button>
+                  <Button variant="ghost" size="sm" className="text-xs px-2.5 sm:px-3">Login</Button>
                 </Link>
-                <Link to="/admin/login">
+                <Link to="/admin/login" className="hidden sm:inline-block">
                   <Button variant="ghost" size="sm" className="text-xs text-violet-600 hover:text-violet-700">
                     <ShieldCheck className="h-3.5 w-3.5 mr-1" />
                     Admin
                   </Button>
                 </Link>
-                <Link to="/register">
+                <Link to="/register" className="hidden sm:inline-block">
                   <Button size="sm" className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white">
                     Join as Volunteer
                   </Button>
                 </Link>
               </>
             )}
+
             <ThemeToggle />
+
+            <button
+              type="button"
+              onClick={() => setMobileOpen((prev) => !prev)}
+              aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileOpen}
+              className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-800/80 text-foreground"
+            >
+              {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
         </div>
+
+        {/* Mobile Drawer Menu */}
+        {mobileOpen && (
+          <div className="md:hidden border-t border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl px-4 py-4 space-y-3 shadow-lg">
+            <nav className="flex flex-col space-y-1">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-foreground hover:bg-muted/70 transition-colors"
+                  >
+                    {Icon && <Icon className={`w-4 h-4 ${item.iconClass || ''}`} />}
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+
+            <div className="pt-3 border-t border-slate-200/70 dark:border-slate-800 flex flex-col gap-2">
+              {user ? (
+                <Button variant="outline" size="sm" onClick={handleLogout} className="w-full justify-center text-xs h-10">
+                  <LogOut className="h-3.5 w-3.5 mr-1.5" />
+                  Logout
+                </Button>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <Link to="/admin/login" className="w-full">
+                    <Button variant="outline" size="sm" className="w-full text-xs h-10 text-violet-600 dark:text-violet-400">
+                      <ShieldCheck className="h-3.5 w-3.5 mr-1" /> Admin
+                    </Button>
+                  </Link>
+                  <Link to="/register" className="w-full">
+                    <Button size="sm" className="w-full text-xs h-10 bg-emerald-600 hover:bg-emerald-700 text-white">
+                      Join Volunteer
+                    </Button>
+                  </Link>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
       <main className="flex-1">
@@ -133,11 +177,12 @@ export default function MainLayout() {
           <p className="text-center text-xs leading-loose text-muted-foreground md:text-left">
             ServeSphere Platform — Community Engagement, Verified Hours & Digital Accreditation.
           </p>
-          <div className="flex items-center space-x-6 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
             <Link to="/verify" className="hover:text-primary font-medium flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Verify Any Certificate
             </Link>
             <Link to="/activities" className="hover:underline">Activities</Link>
+            <Link to="/communities" className="hover:underline">Communities</Link>
             <Link to="/dashboard" className="hover:underline">Volunteer Portal</Link>
           </div>
         </div>
@@ -145,4 +190,3 @@ export default function MainLayout() {
     </div>
   );
 }
-
