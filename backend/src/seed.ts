@@ -81,35 +81,9 @@ async function main() {
   ];
 
   // Clear dependent tables in reverse dependency order
-  for (const t of [
-    'Reminder', 'Notification', 'Task', 'Certificate', 'Participation',
-    'Registration', 'ActivitySkill', 'ActivityInterest', 'ActivityRole',
-    'Activity', 'GroupMember', 'Group', 'UserSkill', 'UserInterest'
-  ]) {
+  for (const t of ['Certificate', 'Participation', 'Registration', 'Activity', 'GroupMember', 'Group']) {
     await clearTable(t);
   }
-
-  const skillNames = [
-    'First Aid & CPR', 'Environmental Conservation', 'Teaching & Mentoring', 'Python & Web Dev',
-    'Event Logistics', 'Community Outreach', 'Sign Language', 'Photography & Media',
-    'Veterinary Care', 'Disaster Triage', 'Solar & Clean Energy', 'Water Testing',
-    'Public Speaking', 'Grant Writing'
-  ];
-  const interestNames = [
-    'Climate Action', 'Youth Education', 'Healthcare & Relief', 'Animal Welfare',
-    'Digital Literacy', 'Senior Care', 'Civic Tech', 'Food Security',
-    'Urban Farming', 'Mental Health', 'Women Empowerment', 'Clean Water'
-  ];
-
-  const skillRows = unwrap(
-    await supabase.from('Skill').upsert(skillNames.map(name => ({ name })), { onConflict: 'name' }).select()
-  ) || [];
-  const skillMap = new Map<string, string>(skillRows.map((s: any) => [s.name, s.id]));
-
-  const interestRows = unwrap(
-    await supabase.from('Interest').upsert(interestNames.map(name => ({ name })), { onConflict: 'name' }).select()
-  ) || [];
-  const interestMap = new Map<string, string>(interestRows.map((i: any) => [i.name, i.id]));
 
   const users: Record<string, any> = {};
   for (const v of volunteerSeeds) {
@@ -125,6 +99,8 @@ async function main() {
             phone: v.phone,
             organization: v.organization,
             bio: v.bio,
+            skills: v.skills,
+            interests: v.interests,
             globalRole: 'VOLUNTEER',
             updatedAt: new Date().toISOString()
           },
@@ -134,12 +110,6 @@ async function main() {
         .single()
     );
     users[v.email] = user;
-
-    const uSkills = v.skills.map(s => skillMap.get(s)).filter((id): id is string => Boolean(id)).map(skillId => ({ userId: user.id, skillId }));
-    if (uSkills.length) unwrap(await supabase.from('UserSkill').insert(uSkills));
-
-    const uInterests = v.interests.map(i => interestMap.get(i)).filter((id): id is string => Boolean(id)).map(interestId => ({ userId: user.id, interestId }));
-    if (uInterests.length) unwrap(await supabase.from('UserInterest').insert(uInterests));
   }
 
   const u = (email: string) => users[email];
@@ -237,18 +207,13 @@ async function main() {
           title: spec.title, description: spec.description, category: spec.category, date: spec.date,
           startTime: spec.startTime, endTime: spec.endTime, location: spec.location, capacity: spec.capacity,
           checkInCode: spec.checkInCode, objectives: spec.objectives, requirements: spec.requirements,
-          status: spec.status, organizerId: spec.organizerId, groupId: spec.groupId
+          status: spec.status, organizerId: spec.organizerId, groupId: spec.groupId,
+          skills: spec.skills, interests: spec.interests
         })
         .select()
         .single()
     );
     activities[spec.key] = created;
-
-    const aSkills = spec.skills.map(s => skillMap.get(s)).filter((id): id is string => Boolean(id)).map(skillId => ({ activityId: created.id, skillId }));
-    if (aSkills.length) unwrap(await supabase.from('ActivitySkill').insert(aSkills));
-
-    const aInterests = spec.interests.map(i => interestMap.get(i)).filter((id): id is string => Boolean(id)).map(interestId => ({ activityId: created.id, interestId }));
-    if (aInterests.length) unwrap(await supabase.from('ActivityInterest').insert(aInterests));
   }
 
   // 5. Registrations (54 registrations across volunteers & events)
@@ -406,42 +371,6 @@ async function main() {
         issueDate: daysFromNow(-cert.daysAgo)
       }))
     )
-  );
-
-  // 8. Activity Tasks (8)
-  unwrap(
-    await supabase.from('Task').insert([
-      { activityId: activities.a1.id, title: 'Sapling Staging & Soil Prep', description: 'Unload native saplings and distribute compost bags across Sector B.', assignedToId: alex.id, priority: 'HIGH', status: 'IN_PROGRESS', estimatedHours: 2.0 },
-      { activityId: activities.a1.id, title: 'Volunteer Check-in & Hydration Station', description: 'Verify passcodes and keep refillable water dispensers stocked.', assignedToId: dev.id, priority: 'MEDIUM', status: 'DONE', estimatedHours: 1.5 },
-      { activityId: activities.a2.id, title: 'Prepare Scratch & Python Worksheets', description: 'Print 30 bilingual activity sheets and test lab Wi-Fi.', assignedToId: aarav.id, priority: 'HIGH', status: 'TODO', estimatedHours: 2.5 },
-      { activityId: activities.a5.id, title: 'Coordinate Insulated Meal Containers', description: 'Confirm pickup window with partner kitchens and route vans.', assignedToId: kabir.id, priority: 'HIGH', status: 'IN_PROGRESS', estimatedHours: 2.0 },
-      { activityId: activities.a15.id, title: 'Inspect Solar Charge Controllers & Wiring', description: 'Pre-test inverter load and battery safety breakers.', assignedToId: ishaan.id, priority: 'HIGH', status: 'TODO', estimatedHours: 2.5 },
-      { activityId: activities.a16.id, title: 'Calibrate Dissolved-Oxygen Test Kits', description: 'Verify reagent strips and sample vials for 4 lake zones.', assignedToId: nisha.id, priority: 'MEDIUM', status: 'TODO', estimatedHours: 1.5 },
-      { activityId: activities.a17.id, title: 'Set Up Coding Lab Laptops & Mentors', description: 'Pair 15 mentors with student cohorts and pre-load Python.', assignedToId: divya.id, priority: 'HIGH', status: 'TODO', estimatedHours: 2.0 },
-      { activityId: activities.a18.id, title: 'Print Mental Wellness Resource Booklets', description: 'Prepare helpline directories and circle facilitation cards.', assignedToId: zoya.id, priority: 'MEDIUM', status: 'IN_PROGRESS', estimatedHours: 1.5 }
-    ])
-  );
-
-  // 9. Notifications (6)
-  unwrap(
-    await supabase.from('Notification').insert([
-      { userId: alex.id, title: 'Certificate Issued: Coastal Cleanup', message: 'Your official certificate CERT-2026-ECO981 (5.0 hrs) is ready to view and share.', link: '/my-certificates' },
-      { userId: alex.id, title: 'Active Shift Running', message: 'You are checked in to Community Tree Plantation & Urban Foresting.', link: '/dashboard' },
-      { userId: alex.id, title: 'Registration Approved', message: 'Your registration for Urban Lake Water Testing & Cleanup Drive has been approved.', link: '/dashboard' },
-      { userId: priya.id, title: 'Certificate Request Received', message: 'Your certificate request for Youth Career Mentorship is awaiting admin approval.', link: '/my-certificates' },
-      { userId: kabir.id, title: 'Active Shift Running', message: 'You are checked in to Weekend Surplus Food Rescue & Meal Drive.', link: '/dashboard' },
-      { userId: admin.id, title: '5 Pending Certificate Approvals', message: 'Volunteers have submitted 5 new certificate requests awaiting review.', link: '/admin/certificates' }
-    ])
-  );
-
-  // 10. Reminders (4)
-  unwrap(
-    await supabase.from('Reminder').insert([
-      { title: 'Approve Pending Volunteer Registrations', description: 'Review 8 pending registrations before weekend drives start.', date: daysFromNow(1), isCompleted: false },
-      { title: 'Issue Pending Completion Certificates', description: 'Verify completed hours and issue 5 awaiting certificates.', date: daysFromNow(1), isCompleted: false },
-      { title: 'Confirm Solar Micro-Grid Safety Gear', description: 'Verify insulated gloves and voltage testers for Lucknow drive.', date: daysFromNow(5), isCompleted: false },
-      { title: 'Publish Monthly Impact Summary', description: 'Export verified service hours across all 12 communities.', date: daysFromNow(10), isCompleted: false }
-    ])
   );
 
   console.log('✅ Expanded Supabase dataset seeded successfully!');

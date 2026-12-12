@@ -87,15 +87,6 @@ router.put('/:id/status', authenticateToken, requireAdmin, async (req: AuthReque
         .single()
     );
 
-    unwrap(
-      await supabase.from('Notification').insert({
-        userId: registration.userId,
-        title: `Registration ${status === 'APPROVED' ? 'Approved! ✅' : status === 'COMPLETED' ? 'Completed! 🎖️' : 'Updated'}`,
-        message: `Your registration for "${registration.activity?.title}" is now marked as ${status}.`,
-        link: '/dashboard'
-      })
-    );
-
     res.json(updated);
   } catch (err) {
     return sendServerError(res, err);

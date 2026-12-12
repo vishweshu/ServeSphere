@@ -14,23 +14,8 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
     const [userRes, actRes] = await Promise.all([
-      supabase
-        .from('User')
-        .select(`
-          *,
-          skills:UserSkill(skill:Skill(*)),
-          interests:UserInterest(interest:Interest(*))
-        `)
-        .eq('id', userId)
-        .maybeSingle(),
-      supabase
-        .from('Activity')
-        .select(`
-          *,
-          skills:ActivitySkill(skill:Skill(*)),
-          interests:ActivityInterest(interest:Interest(*))
-        `)
-        .eq('status', 'PUBLISHED')
+      supabase.from('User').select('*').eq('id', userId).maybeSingle(),
+      supabase.from('Activity').select('*').eq('status', 'PUBLISHED')
     ]);
 
     const user = unwrap(userRes);
@@ -61,8 +46,8 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
         Name: ${user.name}
         City: ${user.city || 'Unknown'}
         Bio: ${user.bio || 'None'}
-        Skills: ${(user.skills || []).map((s: any) => s.skill?.name).filter(Boolean).join(', ') || 'None specified'}
-        Interests: ${(user.interests || []).map((i: any) => i.interest?.name).filter(Boolean).join(', ') || 'None specified'}
+        Skills: ${(user.skills || []).join(', ') || 'None specified'}
+        Interests: ${(user.interests || []).join(', ') || 'None specified'}
         
         Available Activities:
         ${activities

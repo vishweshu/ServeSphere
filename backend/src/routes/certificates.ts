@@ -114,26 +114,6 @@ router.post('/request', authenticateToken, async (req: AuthRequest, res) => {
         .single()
     );
 
-    const admins = unwrap(
-      await supabase.from('User').select('id').eq('globalRole', 'ADMIN')
-    ) || [];
-
-    const notifications = [
-      ...admins.map((a: any) => ({
-        userId: a.id,
-        title: 'New Certificate Request 🎓',
-        message: `${user.name} submitted a certificate request for "${activity.title}".`,
-        link: '/admin/certificates'
-      })),
-      {
-        userId,
-        title: 'Certificate Request Submitted 📋',
-        message: `Your certificate request for "${activity.title}" has been submitted. The administrator will review and officially issue it.`,
-        link: '/my-certificates'
-      }
-    ];
-    unwrap(await supabase.from('Notification').insert(notifications));
-
     res.status(201).json({
       message: 'Certificate request submitted! You will receive your official certificate once the administrator reviews and issues it.',
       certificate
@@ -269,15 +249,6 @@ router.put('/admin/:id/status', authenticateToken, requireAdmin, async (req, res
         .single()
     );
 
-    unwrap(
-      await supabase.from('Notification').insert({
-        userId: cert.userId,
-        title: status === 'ISSUED' ? 'Certificate Approved! 🎓' : 'Certificate Status Update',
-        message: `Your certificate for "${cert.activity?.title}" status is now ${status}.`,
-        link: `/certificates/${updated.certificateId}`
-      })
-    );
-
     res.json(updated);
   } catch (err) {
     return sendServerError(res, err);
@@ -329,15 +300,6 @@ router.post('/admin/direct-issue', authenticateToken, requireAdmin, async (req, 
         )
         .select(certSelect)
         .single()
-    );
-
-    unwrap(
-      await supabase.from('Notification').insert({
-        userId,
-        title: 'Certificate Awarded! 🎓',
-        message: `You have been awarded a certificate for completing "${activity.title}".`,
-        link: `/certificates/${certificate.certificateId}`
-      })
     );
 
     res.json({ message: 'Certificate issued successfully', certificate });
