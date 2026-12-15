@@ -33,6 +33,7 @@ router.get('/', optionalAuthenticateToken, async (req: AuthRequest, res) => {
         name: g.name,
         description: g.description,
         category: g.category,
+        isPrivate: Boolean(g.isPrivate),
         joinCode: (isMember || isAdmin) ? g.joinCode : undefined,
         creator: g.creator,
         memberCount: g.members?.length || 0,
@@ -136,7 +137,7 @@ router.post('/', authenticateToken, requireAdmin, async (req: AuthRequest, res) 
           name,
           description: description || null,
           category: category || 'General',
-          isPrivate: Boolean(isPrivate),
+          isPrivate: isPrivate !== undefined ? Boolean(isPrivate) : true,
           joinCode,
           creatorId
         })

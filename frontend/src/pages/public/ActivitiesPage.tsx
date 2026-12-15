@@ -11,6 +11,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import api from '@/utils/api';
+import { useAuthStore } from '@/store/authStore';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/Card';
 import { Button } from '@/components/Button';
 import { MapPin, Calendar, Clock, Users, ArrowRight, Lock, CheckCircle2 } from 'lucide-react';
@@ -18,15 +19,22 @@ import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
 
 export default function ActivitiesPage() {
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PUBLISHED' | 'COMPLETED'>('ALL');
+  const { user } = useAuthStore();
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PUBLISHED' | 'COMPLETED' | 'JOINED'>('ALL');
   const { data: activities, isLoading, error } = useQuery({
-    queryKey: ['activities'],
+    queryKey: ['activities', user?.id],
     queryFn: async () => (await api.get('/activities')).data
   });
 
-  const filteredActivities = (activities || []).filter((a: any) =>
-    statusFilter === 'ALL' ? true : a.status === statusFilter
-  );
+  const isJoinedActivity = (a: any) =>
+    Boolean(a.myRegistrationStatus && a.myRegistrationStatus !== 'REJECTED') ||
+    a.myParticipationStatus === 'CHECKED_IN' ||
+    a.myParticipationStatus === 'COMPLETED';
+
+  const filteredActivities = (activities || []).filter((a: any) => {
+    if (statusFilter === 'JOINED') return isJoinedActivity(a);
+    return statusFilter === 'ALL' ? true : a.status === statusFilter;
+  });
 
   return (
     <div className="container mx-auto px-4 py-10 max-w-7xl">
@@ -53,9 +61,12 @@ export default function ActivitiesPage() {
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
           {([
             { id: 'ALL', label: `All (${activities?.length || 0})` },
+            ...(user && user.role !== 'ADMIN'
+              ? [{ id: 'JOINED' as const, label: `My Joined (${(activities || []).filter(isJoinedActivity).length})` }]
+              : []),
             { id: 'PUBLISHED', label: `Open / Published (${(activities || []).filter((a: any) => a.status === 'PUBLISHED').length})` },
             { id: 'COMPLETED', label: `Completed (${(activities || []).filter((a: any) => a.status === 'COMPLETED').length})` }
-          ] as const).map(tab => (
+          ] satisfies Array<{ id: 'ALL' | 'PUBLISHED' | 'COMPLETED' | 'JOINED'; label: string }>).map(tab => (
             <button
               key={tab.id}
               type="button"
@@ -96,7 +107,10 @@ export default function ActivitiesPage() {
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredActivities.map((activity: any) => {
             const isEventCompleted = activity.status === 'COMPLETED';
+            const isCheckedIn = activity.myParticipationStatus === 'CHECKED_IN';
             const isMyShiftDone = activity.myParticipationStatus === 'COMPLETED';
+            const myRegStatus = activity.myRegistrationStatus;
+            const isJoined = myRegStatus === 'APPROVED' || myRegStatus === 'COMPLETED';
             return (
             <Card key={activity.id} className="flex flex-col overflow-hidden clay-card hover:shadow-xl transition-all group">
               <div className="h-40 bg-gradient-to-b from-emerald-500/10 to-transparent border-b border-border/30 relative p-4 flex flex-col justify-between">
@@ -117,12 +131,35 @@ export default function ActivitiesPage() {
 
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground font-medium">
                   {isEventCompleted ? (
-                    <span className="flex items-center gap-1 text-emerald-800 dark:text-emerald-300 font-bold bg-emerald-500/20 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
-                      <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Completed
+                    <>
+                      <span className="flex items-center gap-1 text-emerald-800 dark:text-emerald-300 font-bold bg-emerald-500/20 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Completed
+                      </span>
+                      {(isMyShiftDone || isJoined) && (
+                        <span className="flex items-center gap-1 text-primary font-bold bg-primary/10 border border-primary/20 px-2.5 py-0.5 rounded-full">
+                          <CheckCircle2 className="w-3 h-3" /> {isMyShiftDone ? 'You Participated' : 'Joined'}
+                        </span>
+                      )}
+                    </>
+                  ) : isCheckedIn ? (
+                    <span className="flex items-center gap-1 text-white font-bold bg-emerald-600 px-2.5 py-0.5 rounded-full shadow-xs animate-pulse">
+                      <Clock className="w-3 h-3" /> Checked In (Live)
                     </span>
                   ) : isMyShiftDone ? (
                     <span className="flex items-center gap-1 text-primary font-bold bg-primary/10 border border-primary/20 px-2.5 py-0.5 rounded-full">
                       <CheckCircle2 className="w-3 h-3" /> Your Shift Completed
+                    </span>
+                  ) : isJoined ? (
+                    <span className="flex items-center gap-1 text-emerald-800 dark:text-emerald-300 font-bold bg-emerald-500/20 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
+                      <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Joined
+                    </span>
+                  ) : myRegStatus === 'PENDING' ? (
+                    <span className="flex items-center gap-1 text-amber-800 dark:text-amber-300 font-bold bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 rounded-full">
+                      <Clock className="w-3 h-3 text-amber-600" /> Pending Approval
+                    </span>
+                  ) : myRegStatus === 'REJECTED' ? (
+                    <span className="flex items-center gap-1 text-rose-700 dark:text-rose-300 font-semibold bg-rose-500/15 border border-rose-500/30 px-2.5 py-0.5 rounded-full">
+                      Declined
                     </span>
                   ) : (
                     <span className="text-primary font-semibold bg-primary/10 px-2 py-0.5 rounded-full">
@@ -177,9 +214,25 @@ export default function ActivitiesPage() {
                 <Link to={`/activities/${activity.id}`} className="w-full">
                   <Button
                     variant={isEventCompleted || isMyShiftDone ? 'outline' : 'default'}
-                    className={isEventCompleted || isMyShiftDone ? 'w-full text-xs' : 'w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs shadow-sm'}
+                    className={
+                      isEventCompleted || isMyShiftDone
+                        ? 'w-full text-xs'
+                        : isCheckedIn || isJoined
+                          ? 'w-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs shadow-sm'
+                          : 'w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs shadow-sm'
+                    }
                   >
-                    {isEventCompleted ? 'View Completed Event' : isMyShiftDone ? 'View Shift & Certificate' : 'View Details & Check-In'}
+                    {isCheckedIn
+                      ? 'Active Shift — View & Check Out'
+                      : isMyShiftDone
+                        ? 'View Shift & Certificate'
+                        : isJoined
+                          ? 'Joined — View & Check-In'
+                          : myRegStatus === 'PENDING'
+                            ? 'Registration Pending — View'
+                            : isEventCompleted
+                              ? 'View Completed Event'
+                              : 'View Details & Register'}
                   </Button>
                 </Link>
               </CardFooter>

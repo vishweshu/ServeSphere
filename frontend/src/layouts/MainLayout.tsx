@@ -32,6 +32,9 @@ export default function MainLayout() {
   };
 
   const isAdmin = user?.role === 'ADMIN';
+  const dashboardPath = isAdmin ? '/admin' : '/dashboard';
+  const profilePath = isAdmin ? '/admin/profile' : '/profile';
+  const isNavActive = (to: string) => pathname === to || pathname.startsWith(`${to}/`);
 
   const navItems = [
     ...(!isAdmin ? [{ to: '/activities', label: 'Explore Activities' }] : []),
@@ -62,14 +65,20 @@ export default function MainLayout() {
             <span className="font-bold text-lg sm:text-xl tracking-tight text-foreground">ServeSphere</span>
           </Link>
 
-          <nav className="hidden md:flex items-center space-x-6 text-sm font-medium">
+          <nav className="hidden md:flex items-center space-x-1 lg:space-x-2 text-sm font-medium">
             {navItems.map((item) => {
               const Icon = item.icon;
+              const active = isNavActive(item.to);
               return (
                 <Link
                   key={item.to}
                   to={item.to}
-                  className="transition-colors hover:text-primary flex items-center gap-1 whitespace-nowrap"
+                  aria-current={active ? 'page' : undefined}
+                  className={`px-3 py-1.5 rounded-full transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                    active
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold ring-1 ring-emerald-500/30 shadow-2xs'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                  }`}
                 >
                   {Icon && <Icon className={`w-4 h-4 ${item.iconClass || ''}`} />}
                   <span>{item.label}</span>
@@ -81,8 +90,27 @@ export default function MainLayout() {
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {user ? (
               <>
-                <Link to={isAdmin ? '/admin' : '/dashboard'}>
-                  <Button variant="ghost" size="sm" className="font-semibold text-xs px-2.5 sm:px-3">
+                <Link
+                  to={profilePath}
+                  className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 text-xs text-foreground hover:border-emerald-500/40 transition-colors"
+                  title={`Signed in as ${user.name} (${user.role})`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${isAdmin ? 'bg-violet-500' : 'bg-emerald-500'}`} />
+                  <span className="font-semibold max-w-[110px] truncate">{user.name.split(' ')[0]}</span>
+                  <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    {isAdmin ? 'Admin' : 'Volunteer'}
+                  </span>
+                </Link>
+                <Link to={dashboardPath}>
+                  <Button
+                    variant={pathname === dashboardPath ? 'default' : 'ghost'}
+                    size="sm"
+                    className={`font-semibold text-xs px-2.5 sm:px-3 ${
+                      pathname === dashboardPath
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                        : ''
+                    }`}
+                  >
                     Dashboard
                   </Button>
                 </Link>
@@ -128,13 +156,33 @@ export default function MainLayout() {
         {mobileOpen && (
           <div className="md:hidden border-t border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl px-4 py-4 space-y-3 shadow-lg">
             <nav className="flex flex-col space-y-1">
+              {user && (
+                <Link
+                  to={dashboardPath}
+                  aria-current={pathname === dashboardPath ? 'page' : undefined}
+                  className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-sm transition-colors ${
+                    pathname === dashboardPath
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
+                      : 'text-foreground hover:bg-muted/70 font-medium'
+                  }`}
+                >
+                  <span>Dashboard</span>
+                  <span className="text-[11px] text-muted-foreground">{user.name.split(' ')[0]} ({isAdmin ? 'Admin' : 'Volunteer'})</span>
+                </Link>
+              )}
               {navItems.map((item) => {
                 const Icon = item.icon;
+                const active = isNavActive(item.to);
                 return (
                   <Link
                     key={item.to}
                     to={item.to}
-                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-foreground hover:bg-muted/70 transition-colors"
+                    aria-current={active ? 'page' : undefined}
+                    className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm transition-colors ${
+                      active
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
+                        : 'text-foreground hover:bg-muted/70 font-medium'
+                    }`}
                   >
                     {Icon && <Icon className={`w-4 h-4 ${item.iconClass || ''}`} />}
                     <span>{item.label}</span>

@@ -33,7 +33,7 @@ export default function GroupsPage() {
     name: '',
     description: '',
     category: 'Environment',
-    isPrivate: false
+    isPrivate: true
   });
 
   const isAdmin = user?.role === 'ADMIN';
@@ -58,7 +58,7 @@ export default function GroupsPage() {
       queryClient.invalidateQueries({ queryKey: ['groups'] });
       queryClient.invalidateQueries({ queryKey: ['my-groups'] });
       setIsCreating(false);
-      setFormData({ name: '', description: '', category: 'Environment', isPrivate: false });
+      setFormData({ name: '', description: '', category: 'Environment', isPrivate: true });
       setJoinMsg({ type: 'success', text: 'Community created successfully!' });
     },
     onError: (err: any) => {

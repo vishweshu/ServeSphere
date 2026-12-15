@@ -8,6 +8,7 @@
  */
 
 import axios from 'axios';
+import { useAuthStore } from '@/store/authStore';
 
 const getBaseURL = () => {
   if (import.meta.env.VITE_API_URL) {
@@ -28,5 +29,23 @@ api.interceptors.request.use((config) => {
   }
   return config;
 });
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error.response?.status;
+    const message = error.response?.data?.error;
+    const url = error.config?.url || '';
+    const isAuthEndpoint = url.includes('/auth/login') || url.includes('/auth/register');
+
+    if (!isAuthEndpoint && (status === 401 || (status === 403 && message === 'Invalid or expired token'))) {
+      useAuthStore.getState().logout();
+      if (!['/login', '/admin/login', '/register'].includes(window.location.pathname)) {
+        window.location.href = '/login';
+      }
+    }
+    return Promise.reject(error);
+  }
+);
 
 export default api;
