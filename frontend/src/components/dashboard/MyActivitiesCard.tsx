@@ -18,6 +18,9 @@ interface Props {
   onRequestCert: (activity: any) => void;
 }
 
+const toDateKey = (value: Date | string) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+
 export const MyActivitiesCard: React.FC<Props> = ({
   registrations,
   isLoading,
@@ -57,6 +60,12 @@ export const MyActivitiesCard: React.FC<Props> = ({
               const cert = certificates?.find((c: any) => c.activityId === reg.activityId);
               const isDone = reg.status === 'COMPLETED' || reg.activity?.status === 'COMPLETED';
               const isLive = activeShift?.activityId === reg.activityId;
+              const otherShiftActive = Boolean(activeShift && activeShift.activityId !== reg.activityId);
+              const eventDayKey = reg.activity?.date ? toDateKey(reg.activity.date) : null;
+              const todayKey = toDateKey(new Date());
+              const isTodayEvent = !eventDayKey || eventDayKey === todayKey;
+              const isFutureEvent = Boolean(eventDayKey && eventDayKey > todayKey);
+              const disableCheckIn = isCheckingIn || otherShiftActive || !isTodayEvent;
 
               return (
                 <div key={reg.id} className="p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:shadow-sm transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -102,8 +111,24 @@ export const MyActivitiesCard: React.FC<Props> = ({
                         <Clock className="w-3.5 h-3.5 mr-1" /> Check Out
                       </Button>
                     ) : !isDone && reg.status === 'APPROVED' ? (
-                      <Button size="sm" onClick={() => onCheckin({ activityId: reg.activityId, code: reg.activity?.checkInCode })} disabled={isCheckingIn} className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white">
-                        1-Click Check In
+                      <Button
+                        size="sm"
+                        onClick={() => onCheckin({ activityId: reg.activityId, code: reg.activity?.checkInCode })}
+                        disabled={disableCheckIn}
+                        title={
+                          otherShiftActive
+                            ? 'Check out from your active event first'
+                            : !isTodayEvent
+                              ? 'Check-in is only allowed on the event date'
+                              : 'Start your shift timer'
+                        }
+                        className="text-xs bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white"
+                      >
+                        {otherShiftActive
+                          ? 'Check Out First'
+                          : !isTodayEvent
+                            ? (isFutureEvent && reg.activity?.date ? `Opens ${format(new Date(reg.activity.date), 'MMM d')}` : 'Date Passed')
+                            : '1-Click Check In'}
                       </Button>
                     ) : (
                       <Link to={`/activities/${reg.activityId}`}><Button size="sm" variant="outline" className="text-xs glass-panel">Details</Button></Link>

@@ -56,6 +56,14 @@ export default function ActivityDetailsPage() {
     refetchInterval: 5000 // Poll status every 5s
   });
 
+  // Fetch Volunteer's Currently Active Shift (to prevent double check-in)
+  const { data: activeShift } = useQuery({
+    queryKey: ['my-active-shift'],
+    queryFn: async () => (await api.get('/attendance/my-active-shift')).data,
+    enabled: !!user && user.role !== 'ADMIN',
+    refetchInterval: 10000
+  });
+
   // Registration Mutation
   const registerMutation = useMutation({
     mutationFn: async () => (await api.post(`/activities/${id}/register`)).data,
@@ -82,6 +90,7 @@ export default function ActivityDetailsPage() {
       setMsg({ type: 'success', text: res.message || 'Checked in successfully! Shift started.' });
       refetchAttendance();
       queryClient.invalidateQueries({ queryKey: ['my-attendance', id] });
+      queryClient.invalidateQueries({ queryKey: ['my-active-shift'] });
       queryClient.invalidateQueries({ queryKey: ['activities'] });
       queryClient.invalidateQueries({ queryKey: ['activity', id] });
     },
@@ -102,6 +111,7 @@ export default function ActivityDetailsPage() {
       setMsg({ type: 'success', text: res.message || 'Check-out complete! Exact verified hours recorded.' });
       refetchAttendance();
       queryClient.invalidateQueries({ queryKey: ['my-attendance', id] });
+      queryClient.invalidateQueries({ queryKey: ['my-active-shift'] });
       queryClient.invalidateQueries({ queryKey: ['my-certificates'] });
       queryClient.invalidateQueries({ queryKey: ['activities'] });
       queryClient.invalidateQueries({ queryKey: ['activity', id] });
@@ -201,6 +211,14 @@ export default function ActivityDetailsPage() {
   const isCheckedIn = attendanceStatus?.participationStatus === 'CHECKED_IN';
   const isCompleted = attendanceStatus?.participationStatus === 'COMPLETED';
   const isRegistered = attendanceStatus?.registrationStatus === 'APPROVED' || attendanceStatus?.registrationStatus === 'COMPLETED';
+  const toDateKey = (value: Date | string) =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+  const eventDayKey = activity.date ? toDateKey(activity.date) : null;
+  const todayKey = toDateKey(new Date());
+  const isTodayEvent = !eventDayKey || eventDayKey === todayKey;
+  const isFutureEvent = Boolean(eventDayKey && eventDayKey > todayKey);
+  const checkedInElsewhere = Boolean(activeShift && activeShift.activityId !== activity.id);
+  const canCheckIn = isTodayEvent && !checkedInElsewhere;
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-5xl">
@@ -353,27 +371,52 @@ export default function ActivityDetailsPage() {
                 {/* 3. If Not Checked In yet (Ready): 1-Click Check In or Passcode */}
                 {!isCheckedIn && !isCompleted && isRegistered && (
                   <div className="space-y-3">
-                    <div className="p-3.5 rounded-2xl glass-panel border border-border/80 text-xs space-y-1">
-                      <div className="font-semibold text-foreground flex items-center justify-between">
-                        <span>Arrived at the volunteer location?</span>
-                        {activity.checkInCode && (
-                          <button
-                            type="button"
-                            onClick={() => setPasscodeInput(activity.checkInCode)}
-                            className="font-mono font-bold text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 border border-emerald-500/20 hover:bg-emerald-500/20"
-                            title="Click to auto-fill passcode"
-                          >
-                            Code: {activity.checkInCode}
-                          </button>
-                        )}
+                    {checkedInElsewhere ? (
+                      <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs space-y-1.5">
+                        <p className="font-semibold text-amber-800 dark:text-amber-300">
+                          Already checked in to &ldquo;{activeShift.activity?.title || 'another event'}&rdquo;
+                        </p>
+                        <p className="text-muted-foreground text-[11px]">
+                          You can only be checked in to one event at a time. Check out from your active shift first.
+                        </p>
+                        <Link to={`/activities/${activeShift.activityId}`} className="inline-block text-[11px] font-bold text-amber-700 dark:text-amber-300 underline">
+                          Go to active event &rarr;
+                        </Link>
                       </div>
-                      <p className="text-muted-foreground text-[11px]">
-                        Click "1-Click Check In" below to start your shift stopwatch and record exact verified hours.
-                      </p>
-                    </div>
+                    ) : !isTodayEvent ? (
+                      <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs space-y-1">
+                        <p className="font-semibold text-amber-800 dark:text-amber-300">
+                          {isFutureEvent
+                            ? `Check-in opens on ${format(new Date(activity.date), 'MMMM d, yyyy')}`
+                            : `Event date (${format(new Date(activity.date), 'MMMM d, yyyy')}) has passed`}
+                        </p>
+                        <p className="text-muted-foreground text-[11px]">
+                          The shift timer can only be started on the scheduled event date.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="p-3.5 rounded-2xl glass-panel border border-border/80 text-xs space-y-1">
+                        <div className="font-semibold text-foreground flex items-center justify-between">
+                          <span>Arrived at the volunteer location?</span>
+                          {activity.checkInCode && (
+                            <button
+                              type="button"
+                              onClick={() => setPasscodeInput(activity.checkInCode)}
+                              className="font-mono font-bold text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 border border-emerald-500/20 hover:bg-emerald-500/20"
+                              title="Click to auto-fill passcode"
+                            >
+                              Code: {activity.checkInCode}
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-muted-foreground text-[11px]">
+                          Click "1-Click Check In" below to start your shift stopwatch and record exact verified hours.
+                        </p>
+                      </div>
+                    )}
 
                     <div className="flex flex-col sm:flex-row gap-2.5">
-                      {activity.checkInCode && (
+                      {activity.checkInCode && canCheckIn && (
                         <div className="relative flex-1">
                           <Key className="w-4 h-4 text-muted-foreground absolute left-3 top-3.5" />
                           <Input
@@ -387,10 +430,16 @@ export default function ActivityDetailsPage() {
                       )}
                       <Button
                         onClick={() => checkinMutation.mutate(passcodeInput || activity.checkInCode || '')}
-                        disabled={checkinMutation.isPending}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-8 h-11 rounded-xl shadow-md shrink-0 flex-1 sm:flex-initial"
+                        disabled={checkinMutation.isPending || !canCheckIn}
+                        className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold px-8 h-11 rounded-xl shadow-md shrink-0 flex-1 sm:flex-initial"
                       >
-                        {checkinMutation.isPending ? 'Checking In...' : '1-Click Check In Now'}
+                        {checkinMutation.isPending
+                          ? 'Checking In...'
+                          : checkedInElsewhere
+                            ? 'Check Out Active Shift First'
+                            : !isTodayEvent
+                              ? (isFutureEvent ? 'Check-In Opens on Event Date' : 'Event Date Passed')
+                              : '1-Click Check In Now'}
                       </Button>
                     </div>
                   </div>

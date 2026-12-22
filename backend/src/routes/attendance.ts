@@ -5,6 +5,17 @@ import { sendServerError } from '../utils/http';
 
 const router = express.Router();
 
+/** Format a timestamp as YYYY-MM-DD in IST (or APP_TIMEZONE env override). */
+function toEventDateKey(value: Date | string): string {
+  const tz = process.env.APP_TIMEZONE || 'Asia/Kolkata';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date(value));
+}
+
 /**
  * Mark an activity COMPLETED automatically when at least one participant
  * has completed it and no active check-ins or open registrations remain.
@@ -149,6 +160,36 @@ router.post('/activity/:activityId/checkin', authenticateToken, async (req: Auth
 
     if (!isAdmin && activity.status !== 'PUBLISHED') {
       return res.status(400).json({ error: 'Check-in is closed for this activity.' });
+    }
+
+    if (!isAdmin && activity.date) {
+      const eventDay = toEventDateKey(activity.date);
+      const today = toEventDateKey(new Date());
+      if (eventDay !== today) {
+        return res.status(400).json({
+          error:
+            eventDay > today
+              ? `Check-in opens on the event date (${eventDay}).`
+              : `Check-in is closed because the event date (${eventDay}) has passed.`
+        });
+      }
+    }
+
+    const activeOther = unwrap(
+      await supabase
+        .from('Participation')
+        .select('activityId, activity:Activity(title)')
+        .eq('userId', targetUserId)
+        .eq('status', 'CHECKED_IN')
+        .neq('activityId', activityId)
+        .limit(1)
+        .maybeSingle()
+    );
+    if (activeOther) {
+      const otherTitle = (activeOther as any).activity?.title || 'another event';
+      return res.status(409).json({
+        error: `You are already checked in to "${otherTitle}". Please check out before checking in to another event.`
+      });
     }
 
     if (!isAdmin && activity.groupId) {
